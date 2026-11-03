@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, create_engine, text
 
-EXPECTED_SCHEMA_REVISION = "0012_investigation_outcome"
+EXPECTED_SCHEMA_REVISION = "0014_retail_phone"
 
 
 class Database:
