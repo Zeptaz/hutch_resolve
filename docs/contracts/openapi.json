@@ -2661,7 +2661,31 @@
         }
       }
     },
-    "/integrations/voice/events": {
+    "/integrations/voice/decision-results": {
+      "post": {
+        "operationId": "read_voice_decision_result",
+        "summary": "read voice decision result",
+        "description": "Read-only signed callback returning the exact completed customer button decision associated with the latest proposal presented by this active Voice binding. The saved outcome does not execute an action.",
+        "tags": ["Voice integration"],
+        "x-owner": "Harry",
+        "security": [{"VoiceSignature": []}],
+        "parameters": [
+          {"name": "X-Voice-Timestamp", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[0-9]+$"}},
+          {"name": "X-Voice-Event-Id", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "X-Voice-Body-Sha256", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VoiceDecisionResultRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Saved decision result", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VoiceTurnResponse"}}}},
+          "401": {"description": "Invalid Voice signature", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Decision or binding unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"description": "Invalid request", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },    "/integrations/voice/events": {
       "post": {
         "operationId": "receive_voice_event",
         "summary": "receive voice event",
@@ -6957,7 +6981,18 @@
         "title": "VoiceTurnResponse",
         "type": "object"
       },
-      "VoiceEventRequest": {
+      "VoiceDecisionResultRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_id": {"title": "Binding Id", "type": "string"},
+          "voice_session_id": {"title": "Voice Session Id", "type": "string"},
+          "event_id": {"title": "Event Id", "type": "string"},
+          "client_turn_id": {"format": "uuid", "title": "Client Turn Id", "type": "string"}
+        },
+        "required": ["binding_id", "voice_session_id", "event_id", "client_turn_id"],
+        "title": "VoiceDecisionResultRequest",
+        "type": "object"
+      },      "VoiceEventRequest": {
         "additionalProperties": false,
         "properties": {
           "binding_id": {

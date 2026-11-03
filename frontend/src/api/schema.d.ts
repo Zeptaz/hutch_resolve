@@ -532,6 +532,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/voice/decision-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * read voice decision result
+         * @description Read-only signed callback returning the exact completed customer button decision associated with the latest proposal presented by this active Voice binding. The saved outcome does not execute an action.
+         */
+        post: operations["read_voice_decision_result"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2144,6 +2164,20 @@ export interface components {
             state: "ABANDONED";
             case_ids: string[];
             operations: components["schemas"]["TurnReconciliationOperation"][];
+        };
+        /** VoiceDecisionResultRequest */
+        VoiceDecisionResultRequest: {
+            /** Binding Id */
+            binding_id: string;
+            /** Voice Session Id */
+            voice_session_id: string;
+            /** Event Id */
+            event_id: string;
+            /**
+             * Client Turn Id
+             * Format: uuid
+             */
+            client_turn_id: string;
         };
     };
     responses: never;
@@ -4656,6 +4690,99 @@ export interface operations {
             };
             /** @description Error; see shared contract codes */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    read_voice_decision_result: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Voice-Timestamp": string;
+                "X-Voice-Event-Id": string;
+                "X-Voice-Body-Sha256": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceDecisionResultRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Correlation ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceTurnResponse"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

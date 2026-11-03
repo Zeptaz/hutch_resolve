@@ -146,6 +146,35 @@ test('expired grant retries rotate the key while unknown outcomes retain it', as
   expect(result).toEqual({ expired: null, unknown: 'first-attempt-key', network: 'first-attempt-key' })
 })
 
+test('decision barrier pauses microphone frames until the saved reply resumes the call', async ({ page }) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const { VoiceCall } = await import('/src/voice/call.ts')
+    const call = new VoiceCall('synthetic-conversation') as unknown as Record<string, any>
+    const sent: (string | ArrayBuffer)[] = []
+    let flushed = 0
+    call.audio = { flush: () => { flushed++ }, close: () => {}, micLevel: 0, speakerLevel: 0 }
+    call.socket = { protocol: 'zeptaz-hutch-v4', readyState: WebSocket.OPEN,
+      send: (value: string | ArrayBuffer) => sent.push(value), close: () => {} }
+    call.state = { ...call.state, phase: 'live' }
+    const ready = call.beginDecision()
+    call.handleFrame(new ArrayBuffer(3200), 0.05)
+    call.handle({ type: 'decision_ready' })
+    const established = await ready
+    const sentResult = call.completeDecision('saved-turn-id')
+    call.handle({ type: 'resolve_result', response_id: 'reply-2', case_id: null, reply_text: 'Saved outcome',
+      pending_question: null, proposal: null, operation_status: null, end_session: false })
+    call.handleFrame(new ArrayBuffer(3200), 0)
+    const controls = sent.filter((item): item is string => typeof item === 'string').map((item) => JSON.parse(item))
+    const audioFrames = sent.filter((item) => item instanceof ArrayBuffer).length
+    call.dispose()
+    return { flushed, established, sentResult, controls, audioFrames }
+  })
+  expect(result).toEqual({ flushed: 2, established: true, sentResult: true,
+    controls: [{ type: 'decision_begin' }, { type: 'decision_result', client_turn_id: 'saved-turn-id' }],
+    audioFrames: 1 })
+})
+
 test('a stale call attempt cannot claim ownership of the current audio', async ({ page }) => {
   await page.goto('/')
   const result = await page.evaluate(async () => {

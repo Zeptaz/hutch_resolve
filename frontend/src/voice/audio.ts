@@ -111,9 +111,13 @@ export class CallAudio {
   }
 
   /** Play the fixed, verified greeting through the same output graph as Live replies. */
-  async playGreeting(wav: ArrayBuffer, onEnded: () => void) {
+  async prepareGreeting(wav: ArrayBuffer): Promise<AudioBuffer> {
+    return this.ctx.decodeAudioData(wav.slice(0))
+  }
+
+  async playGreeting(wav: ArrayBuffer | AudioBuffer, onEnded: () => void) {
     if (this.closed) return
-    const buffer = await this.ctx.decodeAudioData(wav.slice(0))
+    const buffer = wav instanceof AudioBuffer ? wav : await this.prepareGreeting(wav)
     if (this.closed) return
     const node = this.ctx.createBufferSource()
     node.buffer = buffer

@@ -20,6 +20,7 @@ from .auth import AuthContext, ResolveError, authenticated_customer_mutation
 from .config import Settings
 from .voice_client import VoiceServiceError
 from .voice_contracts import (
+    VoiceDecisionResultRequest,
     VoiceEventAck,
     VoiceEventRequest,
     VoiceSessionGrant,
@@ -115,7 +116,8 @@ def _binding_context(engine, binding_id: UUID, voice_session_id: str, request_id
     with engine.connect() as connection:
         row = connection.execute(text("""
             SELECT b.id AS binding_id,b.sandbox_id,b.conversation_id,b.voice_session_id,b.account_id,
-                   b.origin,b.expires_at,b.revoked_at,c.session_id,s.principal_id,s.role,s.account_id AS session_account_id,
+                   b.origin,b.expires_at,b.revoked_at,c.session_id,c.expires_at AS conversation_expires,
+                   s.principal_id,s.role,s.account_id AS session_account_id,
                    s.expires_at AS session_expires_at,s.revoked_at AS session_revoked_at,r.run_status
             FROM resolve.voice_bindings b
             JOIN resolve.conversations c ON (c.sandbox_id,c.id)=(b.sandbox_id,b.conversation_id)
@@ -125,6 +127,7 @@ def _binding_context(engine, binding_id: UUID, voice_session_id: str, request_id
         """), {"binding_id": binding_id, "voice_session_id": str(voice_session_id)}).mappings().one_or_none()
     if (row is None or row["revoked_at"] is not None or row["expires_at"] <= now
             or row["session_revoked_at"] is not None or row["session_expires_at"] <= now
+            or row["conversation_expires"] <= now
             or row["run_status"] != "ACTIVE" or row["role"] != "CUSTOMER"
             or row["account_id"] != row["session_account_id"]):
         raise ResolveError(404, "NOT_FOUND", "Voice binding is unavailable")
@@ -330,6 +333,71 @@ def _presentation_response(engine, *, conversation_id: UUID, binding_id: UUID,
     return str(result.get("response_id")) if result.get("response_id") else None
 
 
+def _decision_result(engine, *, context: AuthContext, conversation_id: UUID,
+                     binding_id: UUID, client_turn_id: UUID) -> dict[str, Any]:
+    """Read a completed browser decision that followed this call's presented proposal."""
+    with engine.connect() as connection:
+        decision = connection.execute(text("""
+            SELECT tc.result,tc.completed_at,tc.input_payload
+            FROM resolve.turn_claims tc
+            JOIN resolve.voice_grant_requests gr
+              ON gr.binding_id=:binding AND gr.sandbox_id=tc.sandbox_id
+             AND gr.conversation_id=tc.conversation_id AND gr.session_id=:session
+            WHERE tc.sandbox_id=:sandbox AND tc.conversation_id=:conversation
+              AND tc.client_turn_id=:turn AND tc.completed_at IS NOT NULL
+              AND tc.completed_at>=gr.created_at
+              AND tc.input_payload->>'channel'='TEXT'
+              AND tc.input_payload->'input'->>'type'='action_decision'
+        """), {"binding": binding_id, "sandbox": context.sandbox_id,
+              "session": context.session_id, "conversation": conversation_id,
+              "turn": client_turn_id}).mappings().one_or_none()
+        if decision is None:
+            raise ResolveError(404, "NOT_FOUND", "Completed call decision is unavailable")
+        decision_input = decision["input_payload"]
+        if isinstance(decision_input, str):
+            decision_input = json.loads(decision_input)
+        decision_input = decision_input.get("input") if isinstance(decision_input, dict) else None
+        if not isinstance(decision_input, dict):
+            raise ResolveError(404, "NOT_FOUND", "Completed call decision is unavailable")
+        proposal_id = decision_input.get("proposal_id")
+        proposal_hash = decision_input.get("proposal_hash")
+        if not proposal_id or not proposal_hash:
+            raise ResolveError(404, "NOT_FOUND", "Completed call decision is unavailable")
+        # The latest proposal presented by this binding must be the one decided.
+        # A decision from chat or another call cannot be read through this bridge.
+        presentation = connection.execute(text("""
+            SELECT tc.result FROM resolve.turn_claims tc
+            JOIN resolve.voice_grant_requests gr
+              ON gr.binding_id=:binding AND gr.sandbox_id=tc.sandbox_id
+             AND gr.conversation_id=tc.conversation_id AND gr.session_id=:session
+            WHERE tc.sandbox_id=:sandbox AND tc.conversation_id=:conversation
+              AND tc.completed_at IS NOT NULL
+              AND tc.completed_at>=gr.created_at AND tc.completed_at<=:decision_completed
+              AND tc.input_payload->>'binding_id'=:binding_text
+              AND (jsonb_typeof(tc.result->'proposal')='object'
+                   OR tc.result @> '{"cards":[{"type":"confirmation"}]}'::jsonb)
+            ORDER BY tc.completed_at DESC,tc.client_turn_id DESC LIMIT 1
+        """), {"binding": binding_id, "binding_text": str(binding_id),
+              "sandbox": context.sandbox_id, "session": context.session_id,
+              "conversation": conversation_id,
+              "decision_completed": decision["completed_at"]}).scalar_one_or_none()
+    if presentation is None:
+        raise ResolveError(404, "NOT_FOUND", "Completed call decision is unavailable")
+    presented = json.loads(presentation) if isinstance(presentation, str) else presentation
+    proposal = presented.get("proposal") if isinstance(presented, dict) else None
+    if proposal is None and isinstance(presented, dict):
+        proposal = next((card.get("data") for card in presented.get("cards", [])
+                         if isinstance(card, dict) and card.get("type") == "confirmation"), None)
+    if (not isinstance(proposal, dict) or str(proposal.get("id")) != str(proposal_id)
+            or proposal.get("proposal_hash", proposal.get("hash")) != proposal_hash):
+        raise ResolveError(404, "NOT_FOUND", "Completed call decision is unavailable")
+    saved = decision["result"]
+    saved = json.loads(saved) if isinstance(saved, str) else saved
+    response = _voice_response(saved)
+    response["end_session"] = False
+    return response
+
+
 def _scoped_conversation_version(engine, *, conversation_id: UUID, context: AuthContext) -> int | None:
     with engine.connect() as connection:
         return connection.execute(text("""
@@ -392,10 +460,11 @@ async def _real_voice_turn(service: RealConversationService, engine, *, context:
 
 def _create_binding(engine, context: AuthContext, conversation_id: UUID, origin: str,
                     now: datetime) -> tuple[UUID, str, datetime]:
-    expires = now + timedelta(seconds=180)
+    expires = now + timedelta(seconds=420)
     with engine.begin() as connection:
         scoped = connection.execute(text("""
-            SELECT c.id,c.sandbox_id,c.session_id,s.account_id,s.expires_at AS session_expires_at,
+            SELECT c.id,c.sandbox_id,c.session_id,c.expires_at AS conversation_expires,
+                   s.account_id,s.expires_at AS session_expires_at,
                    s.revoked_at AS session_revoked_at,r.run_status
             FROM resolve.conversations c
             JOIN resolve.sessions s ON (s.sandbox_id,s.id)=(c.sandbox_id,c.session_id)
@@ -405,9 +474,10 @@ def _create_binding(engine, context: AuthContext, conversation_id: UUID, origin:
               "session": context.session_id}).mappings().one_or_none()
         if (scoped is None or scoped["account_id"] != context.account_id
                 or scoped["session_revoked_at"] is not None or scoped["session_expires_at"] <= now
+                or scoped["conversation_expires"] <= now
                 or scoped["run_status"] != "ACTIVE"):
             raise ResolveError(404, "NOT_FOUND", "Conversation is unavailable")
-        expires = min(expires, scoped["session_expires_at"])
+        expires = min(expires, scoped["session_expires_at"], scoped["conversation_expires"])
         binding_id = uuid4()
         voice_session_id = str(uuid4())
         connection.execute(text("""
@@ -477,7 +547,7 @@ def _claim_voice_grant(engine, context: AuthContext, conversation_id: UUID, orig
                 or scoped["conversation_expires"] <= now or scoped["run_status"] != "ACTIVE"):
             raise ResolveError(404, "RESOURCE_NOT_FOUND", "Conversation is unavailable")
         binding_id, voice_session_id = uuid4(), uuid4()
-        expires = min(now + timedelta(seconds=180), scoped["session_expires"], scoped["conversation_expires"])
+        expires = min(now + timedelta(seconds=420), scoped["session_expires"], scoped["conversation_expires"])
         request_id, event_id = uuid4(), uuid4()
         payload = {"binding_id": str(binding_id), "conversation_id": str(conversation_id),
                    "voice_session_id": str(voice_session_id), "account_id": str(context.account_id),
@@ -671,6 +741,21 @@ def build_voice_router() -> APIRouter:
                                 payload=payload, body=body, binding_id=binding_id, response=response,
                                 now=datetime.now(UTC), turn_token=claim.token, event_token=event_token)
         return response
+
+    @router.post("/integrations/voice/decision-results", response_model=VoiceTurnResponse,
+                 tags=["Voice integration"])
+    async def read_voice_decision_result(request: Request) -> dict[str, Any]:
+        body = await _signed_body(request)
+        event_id = _verify_signed_body(request, body)
+        payload = _parse_signed_model(VoiceDecisionResultRequest, body, event_id)
+        engine = _engine(request)
+        binding_id = _parse_uuid(payload.binding_id, not_found=True)
+        context, conversation_id = await asyncio.to_thread(
+            _binding_context, engine, binding_id, payload.voice_session_id,
+            getattr(request.state, "request_id", None))
+        return await asyncio.to_thread(
+            _decision_result, engine, context=context, conversation_id=conversation_id,
+            binding_id=binding_id, client_turn_id=payload.client_turn_id)
 
     @router.post("/integrations/voice/events", response_model=VoiceEventAck, tags=["Voice integration"])
     async def receive_voice_event(request: Request) -> dict[str, Any]:

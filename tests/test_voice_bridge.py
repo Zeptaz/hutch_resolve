@@ -59,6 +59,7 @@ class MemoryVoiceEngine:
             "role": "CUSTOMER",
             "session_account_id": ACCOUNT_ID,
             "session_expires_at": datetime.now(UTC) + timedelta(minutes=30),
+            "conversation_expires": datetime.now(UTC) + timedelta(minutes=30),
             "session_revoked_at": None,
             "run_status": "ACTIVE",
         }
@@ -97,6 +98,27 @@ class MemoryConnection:
     def execute(self, statement, params=None):
         sql = str(statement).lower()
         params = params or {}
+        if "from resolve.turn_claims tc" in sql and "join resolve.voice_grant_requests gr" in sql:
+            grant = next((g for g in self.engine.grant_requests.values()
+                          if g["binding_id"] == params["binding"] and g["session_id"] == params["session"]), None)
+            if grant is None:
+                return Result()
+            if "tc.client_turn_id=:turn" in sql:
+                row = self.engine.turn_claims.get((params["conversation"], params["turn"]))
+                payload = row.get("input_payload", {}) if row else {}
+                if (row and row.get("completed_at") and row["completed_at"] >= grant["created_at"]
+                        and payload.get("channel") == "TEXT"
+                        and payload.get("input", {}).get("type") == "action_decision"):
+                    return Result(dict(row))
+                return Result()
+            candidates = [row for (conversation, _), row in self.engine.turn_claims.items()
+                          if conversation == params["conversation"] and row.get("completed_at")
+                          and grant["created_at"] <= row["completed_at"] <= params["decision_completed"]
+                          and row.get("input_payload", {}).get("binding_id") == params["binding_text"]
+                          and (row.get("result", {}).get("proposal") or any(
+                              card.get("type") == "confirmation" for card in row.get("result", {}).get("cards", [])))]
+            candidates.sort(key=lambda row: row["completed_at"], reverse=True)
+            return Result(candidates[0]["result"] if candidates else None)
         if "update resolve.voice_grant_requests" in sql and "state='expired'" in sql:
             return Result()
         if "from resolve.sessions where id=:session" in sql:
@@ -112,6 +134,7 @@ class MemoryConnection:
         if "insert into resolve.voice_grant_requests" in sql:
             row = {"id": params["id"], "request_fingerprint": params["fingerprint"],
                    "state": "PROVISIONING", "binding_id": params["binding"],
+                   "session_id": params["session"], "created_at": params["now"],
                    "encrypted_grant": None, "grant_expires_at": None,
                    "outbound_event_id": params["event"], "request_body": json.loads(params["payload"])}
             self.engine.grant_requests[(params["session"], params["key"])] = row
@@ -165,6 +188,7 @@ class MemoryConnection:
                 "expires_at": params["expires"], "revoked_at": None,
                 "session_id": SESSION_ID, "principal_id": "customer-test", "role": "CUSTOMER",
                 "session_account_id": params["account"], "session_expires_at": self.engine.conversation["session_expires_at"],
+                "conversation_expires": self.engine.conversation["conversation_expires"],
                 "session_revoked_at": None, "run_status": "ACTIVE",
             }
             return Result()
@@ -312,6 +336,88 @@ def signed_request(client, path, payload, *, body=None, headers=None):
     signed = signed_headers(SECRET, payload["event_id"], raw, now=int(datetime.now(UTC).timestamp()))
     signed.update(headers or {})
     return client.post(path, content=raw, headers=signed)
+
+
+def seed_completed_decision(client, *, proposal_binding=BINDING_ID, decision_proposal_id=None,
+                            decision_completed=None, proposal_completed=None):
+    engine = client.app.state.database.engine
+    created = datetime.now(UTC) - timedelta(seconds=30)
+    proposal_at = proposal_completed or created + timedelta(seconds=10)
+    decided_at = decision_completed or created + timedelta(seconds=20)
+    proposal_id = uuid4()
+    proposal_hash = "a" * 64
+    decision_id = uuid4()
+    engine.grant_requests[(SESSION_ID, uuid4())] = {
+        "binding_id": BINDING_ID, "session_id": SESSION_ID, "created_at": created,
+    }
+    engine.turn_claims[(CONVERSATION_ID, uuid4())] = {
+        "completed_at": proposal_at,
+        "input_payload": {"channel": "VOICE", "binding_id": str(proposal_binding)},
+        "result": {"proposal": {"id": str(proposal_id), "proposal_hash": proposal_hash}},
+    }
+    engine.turn_claims[(CONVERSATION_ID, decision_id)] = {
+        "completed_at": decided_at,
+        "input_payload": {"channel": "TEXT", "input": {
+            "type": "action_decision", "proposal_id": str(decision_proposal_id or proposal_id),
+            "proposal_hash": proposal_hash, "decision": "ACCEPT"}},
+        "result": {"message_id": str(uuid4()), "reply_text": "Submitted for review.",
+                   "pending_question": None, "cards": [], "case_id": None},
+    }
+    return decision_id
+
+
+def decision_result_payload(turn_id):
+    return {"binding_id": str(BINDING_ID), "voice_session_id": VOICE_SESSION_ID,
+            "event_id": str(uuid4()), "client_turn_id": str(turn_id)}
+
+
+def test_decision_result_reads_only_completed_browser_decision_for_presented_call_proposal():
+    client = make_client()
+    turn_id = seed_completed_decision(client)
+    saved = client.app.state.database.engine.turn_claims[(CONVERSATION_ID, turn_id)]["result"]
+    saved["pending_question"] = {"text": "Would you like anything else?"}
+    saved["cards"] = [{"type": "confirmation", "data": {
+        "id": str(uuid4()), "proposal_hash": "b" * 64,
+        "action_type": "CREATE_REVIEW_TICKET", "target_label": "Support review",
+        "consequences": "A reviewer will inspect the case.",
+        "expires_at": datetime.now(UTC).isoformat(), "package_terms": None,
+    }}]
+    response = signed_request(client, "/api/v1/integrations/voice/decision-results",
+                              decision_result_payload(turn_id))
+    assert response.status_code == 200
+    assert response.json()["reply_text"] == "Submitted for review."
+    assert response.json()["speech_text"] == "Submitted for review."
+    assert response.json()["end_session"] is False
+    assert response.json()["operation_status"] is None
+    assert response.json()["pending_question"] == "Would you like anything else?"
+    assert response.json()["proposal"]["action_type"] == "CREATE_REVIEW_TICKET"
+
+
+def test_decision_result_rejects_unrelated_proposal_old_or_unfinished_decision():
+    for case in ("other-binding", "wrong-proposal", "too-old", "unfinished"):
+        client = make_client()
+        turn_id = seed_completed_decision(
+            client,
+            proposal_binding=uuid4() if case == "other-binding" else BINDING_ID,
+            decision_proposal_id=uuid4() if case == "wrong-proposal" else None,
+            decision_completed=datetime.now(UTC) - timedelta(minutes=2) if case == "too-old" else None,
+        )
+        if case == "unfinished":
+            client.app.state.database.engine.turn_claims[(CONVERSATION_ID, turn_id)]["completed_at"] = None
+        response = signed_request(client, "/api/v1/integrations/voice/decision-results",
+                                  decision_result_payload(turn_id))
+        assert response.status_code == 404, case
+
+
+def test_decision_result_requires_valid_signature_and_active_matching_binding():
+    client = make_client()
+    turn_id = seed_completed_decision(client)
+    payload = decision_result_payload(turn_id)
+    assert client.post("/api/v1/integrations/voice/decision-results",
+                       json=payload).status_code == 401
+    payload["voice_session_id"] = str(uuid4())
+    assert signed_request(client, "/api/v1/integrations/voice/decision-results",
+                          payload).status_code == 404
 
 
 def test_voice_turn_calls_conversation_service_with_trusted_voice_context_and_signed_presentation():
@@ -500,6 +606,10 @@ def test_voice_session_success_uses_mocked_voice_client_and_returns_grant():
 
     assert response.status_code == 201
     assert response.json()["browser_grant"] == "short-lived-test-grant"
+    binding = client.app.state.database.engine.bindings[UUID(response.json()["binding_id"])]
+    remaining = (binding["expires_at"] - datetime.now(UTC)).total_seconds()
+    assert 415 <= remaining <= 420
+    assert response.json()["expires_at"] <= int(datetime.now(UTC).timestamp()) + 60
     assert len(voice.calls) == 1
     assert voice.calls[0]["conversation_id"] == str(CONVERSATION_ID)
     assert voice.calls[0]["account_id"] == str(ACCOUNT_ID)

@@ -57,4 +57,8 @@ test('spoken yes keeps the call offer visible until its button records the decis
   await expect(page.getByRole('button', { name: 'Yes, go ahead' })).toBeEnabled()
   await page.getByRole('button', { name: 'Yes, go ahead' }).click()
   await expect(page.getByRole('heading', { name: 'Confirm an action' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'End call' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try a balance issue' })).toBeVisible()
+  await page.getByRole('button', { name: 'Try a balance issue' }).click()
+  await expect(page.getByRole('heading', { name: 'Confirm an action' })).toBeVisible()
 })

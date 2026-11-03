@@ -38,6 +38,7 @@ export function VoiceShell({ session, conversationId, onClose, onCallEnd }: {
   const [watchIds, setWatchIds] = useState<string[]>([])
   const [trackingRetry, setTrackingRetry] = useState(0)
   const [trackingExhaustedKey, setTrackingExhaustedKey] = useState<string | null>(null)
+  const [clock, setClock] = useState(Date.now())
   const lastPhase = useRef<CallState['phase']>('idle')
   const textDecisionPending = useRef(false)
   const canonicalRequestEpoch = useRef(0)
@@ -83,6 +84,12 @@ export function VoiceShell({ session, conversationId, onClose, onCallEnd }: {
   }, [call, syncOperations])
 
   useEffect(() => { void syncOperations() }, [syncOperations])
+
+  useEffect(() => {
+    if (state.phase !== 'live') return
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [state.phase])
 
   useEffect(() => {
     if (state.phase === 'ended' && lastPhase.current !== 'ended' && !textDecisionPending.current && !state.error) onCallEnd()
@@ -137,31 +144,49 @@ export function VoiceShell({ session, conversationId, onClose, onCallEnd }: {
     if (!offer || offer.sending || (state.phase === 'live' && caption.user !== null && caption.reply === null && !state.error) ||
         (offer.retry && offer.retry.decision !== decision)) return
     const current = offer
-    // A text decision and live Voice turn must not race to claim the same conversation.
+    // The Voice barrier finishes any accepted speech turn before the text decision claims
+    // the same conversation. An uncertain result keeps the barrier for exact-body retry.
     textDecisionPending.current = true
-    if (state.phase === 'live' || state.phase === 'connecting' || state.phase === 'requesting') call.stop()
     setOffer({ ...current, sending: true, error: null })
     let body = current.retry?.body
+    let submitted = false
     try {
+      const liveDecision = state.phase === 'live' && call.supportsDecisionBarrier
+      if (liveDecision) {
+        const ready = await call.beginDecision()
+        if (!ready) throw new Error('Voice could not pause safely. Check the call and try again.')
+      } else if (state.phase === 'live') {
+        throw new Error('This voice connection cannot safely continue after a decision. Please reconnect and try again.')
+      } else if (state.phase === 'connecting' || state.phase === 'requesting') {
+        throw new Error('Wait for the voice call to connect, then try again.')
+      }
       if (!body) {
         const conversation = await customerApi.getConversation(conversationId)
+        const detectedLanguage = call.getState().language
         body = {
-          client_turn_id: newId(), expected_version: conversation.version, language,
+          client_turn_id: newId(), expected_version: conversation.version,
+          language: detectedLanguage === 'en' || detectedLanguage === 'si' || detectedLanguage === 'ta' ? detectedLanguage : language,
           input: { type: 'action_decision', proposal_id: current.data.id,
             proposal_hash: current.data.proposal_hash, decision },
         }
       }
+      submitted = true
       const result = await customerApi.sendMessage(conversationId, body)
       setCaption({ user: decision === 'ACCEPT' ? 'Yes, go ahead' : 'No, leave it', reply: result.reply_text })
+      const continuedInVoice = liveDecision && call.completeDecision(body.client_turn_id)
       textDecisionPending.current = false
       setOffer((latest) => latest ? { ...latest, sending: false, error: null, retry: null } : null)
       await syncOperations(result.operation_ids)
-      onCallEnd()
+      if (liveDecision && !continuedInVoice) {
+        throw new Error('Your decision was saved, but the call could not continue. Please reconnect to hear the result.')
+      }
+      if (!liveDecision && state.phase !== 'live') onCallEnd()
     } catch (error) {
       // A timeout/network/5xx or busy claim can leave the outcome unknown. The next tap
       // resends exactly the same client_turn_id and body; a definite 4xx gets a fresh turn.
-      const uncertain = !isApiError(error) || error.status === 0 || error.status >= 500 ||
-        error.retryable || error.code === 'CONVERSATION_BUSY' || error.code === 'TURN_IN_PROGRESS'
+      const uncertain = submitted && (!isApiError(error) || error.status === 0 || error.status >= 500 ||
+        error.retryable || error.code === 'CONVERSATION_BUSY' || error.code === 'TURN_IN_PROGRESS')
+      if (!uncertain) call.cancelDecision()
       setOffer({ ...current, sending: false, error, retry: uncertain && body ? { decision, body } : null })
       textDecisionPending.current = false
     }
@@ -169,6 +194,8 @@ export function VoiceShell({ session, conversationId, onClose, onCallEnd }: {
 
   const expired = offer ? Date.parse(offer.data.expires_at) <= Date.now() : false
   const active = state.phase === 'live'
+  const secondsLeft = state.liveAt === null ? state.maxSessionSeconds :
+    Math.max(0, state.maxSessionSeconds - Math.floor((clock - state.liveAt) / 1000))
   // Playback can still report "thinking" after Resolve has returned. Only block
   // a decision while the caller's finalized turn has no Resolve reply yet.
   const voiceTurnPending = active && caption.user !== null && caption.reply === null && !state.error
@@ -213,6 +240,10 @@ export function VoiceShell({ session, conversationId, onClose, onCallEnd }: {
         {active && <p className="text-xs text-muted-foreground" aria-live="polite">
           {state.micActive ? 'Microphone is picking up your voice.' : state.activity === 'thinking' ?
             'Waiting for Resolve to finish the spoken reply.' : 'Microphone is on. Speak, then pause for a reply.'}
+        </p>}
+        {active && <p className="text-xs text-muted-foreground" aria-live="polite">
+          {secondsLeft <= 30 ? `Call ends in ${secondsLeft} seconds.` :
+            `Call time remaining: ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}
         </p>}
         {(caption.user || caption.reply) && <div className="w-full space-y-3 text-left" aria-live="polite">
           {caption.user && <p className="ml-auto w-fit max-w-[90%] rounded-2xl bg-primary px-4 py-2 text-primary-foreground">{caption.user}</p>}

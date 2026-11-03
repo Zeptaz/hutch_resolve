@@ -79,6 +79,13 @@ class VoiceTurnResponse(StrictModel):
     end_session: bool = False
 
 
+class VoiceDecisionResultRequest(StrictModel):
+    binding_id: str
+    voice_session_id: str
+    event_id: str
+    client_turn_id: UUID
+
+
 class VoiceEventRequest(StrictModel):
     binding_id: str
     voice_session_id: str

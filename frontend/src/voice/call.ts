@@ -1,10 +1,10 @@
 import { API_MODE, newId, request } from '@/api/client'
 import type { VoiceProposal, VoiceResolveResult, VoiceServerMessage, VoiceSessionGrant } from './contracts'
 import { CallAudio, MicError, type MicErrorKind } from './audio'
-import { openVoiceSocket, VOICE_PROTOCOL, type VoiceSocket } from './socket'
+import { LEGACY_VOICE_PROTOCOL, openVoiceSocket, VOICE_PROTOCOL, type VoiceSocket } from './socket'
 
-/** Voice caps a call at 120 s (HUTCH_VOICE_MAX_SESSION_SECONDS). */
-export const CALL_LIMIT_MS = 120_000
+/** Default limit while waiting for Voice's effective limit in `ready`. */
+export const CALL_LIMIT_MS = 300_000
 
 /** The server permanently records an expired grant key, so a later user retry must rotate it. */
 export function shouldRotateGrantKey(error: unknown): boolean {
@@ -103,6 +103,8 @@ export type CallState = {
   micActive: boolean
   proposal: { data: VoiceProposal; responseId: string; status: ProposalStatus } | null
   liveAt: number | null
+  maxSessionSeconds: number
+  language: string | null
   endReason: string | null
   error: CallError | null
 }
@@ -114,13 +116,15 @@ const INITIAL: CallState = {
   micActive: false,
   proposal: null,
   liveAt: null,
+  maxSessionSeconds: CALL_LIMIT_MS / 1000,
+  language: null,
   endReason: null,
   error: null,
 }
 
 type AudioPort = Pick<CallAudio,
   'onFrame' | 'onDrained' | 'onPlayingChange' | 'startMic' | 'play' | 'playGreeting' | 'beginReply' |
-  'endReply' | 'flush' | 'close' | 'micLevel' | 'speakerLevel'>
+  'prepareGreeting' | 'endReply' | 'flush' | 'close' | 'micLevel' | 'speakerLevel'>
 
 /** Mock mode exercises the protocol without requesting a microphone or AudioContext. */
 class MockAudio implements AudioPort {
@@ -132,6 +136,7 @@ class MockAudio implements AudioPort {
   private current: string | null = null
 
   async startMic() {}
+  async prepareGreeting(_wav: ArrayBuffer): Promise<AudioBuffer> { throw new Error('mock greeting is not decoded') }
   async playGreeting(_wav: ArrayBuffer, _onEnded: () => void) {}
   beginReply(id: string) { this.current = id }
   play(_chunk: ArrayBuffer) {}
@@ -145,7 +150,7 @@ class MockAudio implements AudioPort {
 }
 
 /**
- * One customer voice call: mic -> Voice WebSocket -> speaker, following protocol zeptaz-hutch-v3.
+ * One customer voice call: mic -> Voice WebSocket -> speaker, following protocol zeptaz-hutch-v4.
  *
  * Rules (docs/hutch-resolve-contract.md):
  * - Send playback_complete only after a reply's audio has fully drained.
@@ -168,6 +173,12 @@ export class VoiceCall {
   private readonly speechDetector = new SpeechActivityDetector()
   private segmentId = 0
   private micStreaming = false
+  private decisionPaused = false
+  private decisionStage: 'idle' | 'beginning' | 'ready' | 'result' = 'idle'
+  private decisionReadyWaiter: { resolve: (ready: boolean) => void; timer: number } | null = null
+  private decisionResultTimer = 0
+  private decisionBarrierSupported = false
+  private preparedGreeting: Promise<AudioBuffer> | null = null
 
   private handlers: CallHandlers = {}
 
@@ -193,9 +204,9 @@ export class VoiceCall {
   }
 
   private handleFrame(pcm: ArrayBuffer, level: number) {
-    const micActive = !this.greetingPlaying && !this.state.muted && level >= 0.012
+    const micActive = !this.greetingPlaying && !this.decisionPaused && !this.state.muted && level >= 0.012
     if (micActive !== this.state.micActive) this.set({ micActive })
-    if (this.state.phase !== 'live' || this.state.muted || this.greetingPlaying ||
+    if (this.state.phase !== 'live' || this.state.muted || this.greetingPlaying || this.decisionPaused ||
         this.socket?.readyState !== WebSocket.OPEN) return
     const activity = this.speechDetector.observe(level, Boolean(this.reply?.playbackStarted && !this.reply.playbackDrained))
     if (activity === 'start') {
@@ -233,6 +244,15 @@ export class VoiceCall {
     audio.onFrame = (pcm, level) => this.handleFrame(pcm, level)
     audio.onDrained = (id) => this.drained(id)
     audio.onPlayingChange = (playing) => this.handlePlaybackChange(playing)
+    if (API_MODE === 'live') {
+      this.preparedGreeting = fetch(`${import.meta.env.BASE_URL}audio/hutch-greeting.wav`)
+        .then((response) => {
+          if (!response.ok) throw new Error('greeting_audio_unavailable')
+          return response.arrayBuffer()
+        })
+        .then((wav) => audio.prepareGreeting(wav))
+      void this.preparedGreeting.catch(() => {})
+    }
 
     // Ask for the microphone before the grant: the grant is only valid for about a minute.
     // Mock mode simulates the caller with buttons, so it never opens the microphone.
@@ -295,7 +315,7 @@ export class VoiceCall {
     }
     if (socket instanceof WebSocket) {
       socket.onopen = () => {
-        if (socket.protocol !== VOICE_PROTOCOL) socket.close(1002, 'protocol')
+        if (socket.protocol !== VOICE_PROTOCOL && socket.protocol !== LEGACY_VOICE_PROTOCOL) socket.close(1002, 'protocol')
       }
     }
   }
@@ -304,6 +324,73 @@ export class VoiceCall {
     const socket = this.socket
     this.finish('user') // detaches onclose first, so the close below isn't reported as a drop
     socket?.close(1000, 'caller_ended')
+  }
+
+  get supportsDecisionBarrier() {
+    return this.state.phase === 'live' && this.decisionBarrierSupported
+  }
+
+  /** Pause a v4 call before an authenticated button decision claims the conversation. */
+  async beginDecision(): Promise<boolean> {
+    if (this.state.phase !== 'live' || this.socket?.readyState !== WebSocket.OPEN) return false
+    if (!this.decisionBarrierSupported) return false
+    if (this.decisionStage === 'ready') return true
+    if (this.decisionStage !== 'idle') return false
+    this.decisionStage = 'beginning'
+    this.decisionPaused = true
+    this.micStreaming = false
+    this.speechDetector.reset()
+    this.audio?.flush()
+    this.reply = null
+    this.awaitingPlaybackAck = null
+    window.clearTimeout(this.playbackRetryTimer)
+    this.set({ activity: 'thinking', micActive: false })
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        if (this.decisionStage !== 'beginning') return
+        this.decisionReadyWaiter = null
+        this.set({ error: { kind: 'voice', code: 'decision_barrier_timeout' } })
+        this.clearDecision()
+        this.set({ activity: 'listening', micActive: false })
+        resolve(false)
+      }, 25_000)
+      this.decisionReadyWaiter = { resolve, timer }
+      this.send({ type: 'decision_begin' })
+    })
+  }
+
+  /** A definite rejected decision releases the barrier; uncertain outcomes retain it. */
+  cancelDecision() {
+    if (this.decisionStage === 'idle') return
+    this.send({ type: 'decision_cancel' })
+    this.clearDecision()
+    if (this.state.phase === 'live') this.set({ activity: 'listening' })
+  }
+
+  /** Voice reads the saved result directly from Resolve using this stable turn ID. */
+  completeDecision(clientTurnId: string): boolean {
+    if (this.decisionStage !== 'ready' || this.state.phase !== 'live') return false
+    this.decisionStage = 'result'
+    this.send({ type: 'decision_result', client_turn_id: clientTurnId })
+    this.decisionResultTimer = window.setTimeout(() => {
+      if (this.decisionStage !== 'result') return
+      this.clearDecision()
+      this.set({ activity: 'listening', error: { kind: 'voice', code: 'decision_result_unavailable' } })
+    }, 20_000)
+    return true
+  }
+
+  private clearDecision() {
+    window.clearTimeout(this.decisionResultTimer)
+    this.decisionResultTimer = 0
+    const waiter = this.decisionReadyWaiter
+    if (waiter) {
+      window.clearTimeout(waiter.timer)
+      waiter.resolve(false)
+      this.decisionReadyWaiter = null
+    }
+    this.decisionPaused = false
+    this.decisionStage = 'idle'
   }
 
   setMuted(muted: boolean) {
@@ -326,9 +413,25 @@ export class VoiceCall {
   private handle(msg: VoiceServerMessage) {
     switch (msg.type) {
       case 'ready':
+        this.decisionBarrierSupported = msg.features?.decision_barrier === true
         window.clearTimeout(this.limitTimer)
-        this.limitTimer = window.setTimeout(() => this.stop(), CALL_LIMIT_MS + 5_000) // Voice should end it first
-        this.set({ phase: 'live', activity: 'listening', liveAt: Date.now() })
+        {
+          const maxSessionSeconds = typeof msg.max_session_seconds === 'number' &&
+            Number.isFinite(msg.max_session_seconds) && msg.max_session_seconds > 0
+            ? msg.max_session_seconds : CALL_LIMIT_MS / 1000
+          this.limitTimer = window.setTimeout(() => this.stop(), maxSessionSeconds * 1000 + 5_000)
+          this.set({ phase: 'live', activity: 'listening', liveAt: Date.now(), maxSessionSeconds,
+            language: msg.language ?? null })
+        }
+        break
+      case 'decision_ready':
+        if (this.decisionStage === 'beginning' && this.decisionReadyWaiter) {
+          const waiter = this.decisionReadyWaiter
+          this.decisionReadyWaiter = null
+          window.clearTimeout(waiter.timer)
+          this.decisionStage = 'ready'
+          waiter.resolve(true)
+        }
         break
       case 'greeting':
         this.handlers.onGreeting?.(msg.text)
@@ -338,10 +441,11 @@ export class VoiceCall {
         // Only the caller's finalized turn is shown; assistant text comes from Resolve's reply_text.
         if (msg.speaker === 'user' && msg.final && msg.text.trim()) {
           this.handlers.onTranscript?.(msg.text.trim())
-          this.set({ activity: 'thinking' })
+          this.set({ activity: 'thinking', language: msg.language ?? this.state.language })
         }
         break
       case 'resolve_result': {
+        if (this.decisionStage === 'result') this.clearDecision()
         this.greetingPlaying = false
         this.audio?.flush()
         this.awaitingPlaybackAck = null
@@ -350,6 +454,7 @@ export class VoiceCall {
         this.reply = { id: msg.response_id, audioEnded: false, playbackStarted: false, playbackDrained: false }
         this.set({
           activity: 'thinking',
+          language: msg.language ?? this.state.language,
           proposal: msg.proposal ? { data: msg.proposal, responseId: msg.response_id, status: 'text-only' } : null,
         })
         this.handlers.onResolveResult?.(msg)
@@ -402,6 +507,14 @@ export class VoiceCall {
       }
       case 'error':
         if (msg.code === 'voice_session_ending' || msg.code.startsWith('invalid_')) break // informational
+        if (this.decisionStage === 'beginning' && msg.code === 'decision_barrier_timeout') {
+          this.clearDecision()
+          this.set({ activity: 'listening' })
+        }
+        if (this.decisionStage === 'result') {
+          this.clearDecision()
+          this.set({ activity: 'listening' })
+        }
         if (msg.code === 'speech_unavailable') this.set({ activity: 'listening' })
         this.set({ error: { kind: 'voice', code: msg.code } })
         break
@@ -435,11 +548,10 @@ export class VoiceCall {
     if (!audio) return
     this.greetingPlaying = true
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/hutch-greeting.wav`)
-      if (!response.ok) throw new Error('greeting_audio_unavailable')
-      const wav = await response.arrayBuffer()
+      const greeting = await this.preparedGreeting
+      if (!greeting) throw new Error('greeting_audio_unavailable')
       if (this.audio !== audio || !this.greetingPlaying || this.state.phase !== 'live') return
-      await audio.playGreeting(wav, () => { this.greetingPlaying = false })
+      await audio.playGreeting(greeting, () => { this.greetingPlaying = false })
     } catch {
       // The text greeting remains visible; call audio can still work normally.
       this.greetingPlaying = false
@@ -473,6 +585,8 @@ export class VoiceCall {
 
   private teardown() {
     window.clearTimeout(this.limitTimer)
+    this.clearDecision()
+    this.preparedGreeting = null
     this.greetingPlaying = false
     const socket = this.socket
     this.socket = null
