@@ -29,6 +29,7 @@ from .voice_contracts import (
     VoiceDecisionReplyRequest,
 )
 from .voice_security import body_digest, canonical_json, verify_headers
+from .telephony_api import is_phone_binding, phone_event, phone_turn
 from backend.resolve.services.voice_consent import VoiceConsentEvidence
 from backend.resolve.services.turn_claims import claim_turn, complete_turn, release_turn
 from backend.resolve.conversation.dto import (
@@ -646,6 +647,8 @@ def build_voice_router() -> APIRouter:
         body = await _signed_body(request)
         event_id = _verify_signed_body(request, body)
         payload = _parse_signed_model(VoiceTurnRequest, body, event_id)
+        if is_phone_binding(request, payload.binding_id):
+            return await phone_turn(request, payload, body)
         engine = _engine(request)
         request_id = getattr(request.state, "request_id", None)
         binding_id = _parse_uuid(payload.binding_id, not_found=True)
@@ -732,6 +735,8 @@ def build_voice_router() -> APIRouter:
         body = await _signed_body(request)
         event_id = _verify_signed_body(request, body)
         payload = _parse_signed_model(VoiceEventRequest, body, event_id)
+        if is_phone_binding(request, payload.binding_id):
+            return await phone_event(request, payload, body)
         engine = _engine(request)
         binding_id = _parse_uuid(payload.binding_id, not_found=True)
         await asyncio.to_thread(_binding_context, engine, binding_id, payload.voice_session_id,

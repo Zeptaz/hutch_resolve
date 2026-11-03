@@ -17,7 +17,8 @@ from .auth import ResolveError, build_auth_router
 from .case_api import build_case_router
 from .conversation_api import build_conversation_router
 from .review_api import build_review_router
-from .voice_api import build_voice_router
+from .voice_api import _parse_signed_model, _signed_body, _verify_signed_body, build_voice_router
+from .telephony_api import build_telephony_router
 from .voice_client import VoiceSessionClient
 from .config import Settings
 from .database import Database
@@ -40,6 +41,29 @@ from backend.resolve.conversation.rewrite import ReplyRewriter
 from backend.resolve.conversation.errors import ResolveError as ConversationError
 
 logger = logging.getLogger("hutch_resolve")
+
+
+def _build_retail(settings: Settings, engine, sandbox_engine):
+    """Retail hotline service: provider (sandbox or HUTCH HTTP API), SMS, classifier."""
+    from uuid import UUID as _UUID
+
+    from backend.resolve.providers.retail import OutboxSmsProvider, PostgresRetailProvider
+    from backend.resolve.services.retail_intents import RetailIntentClassifier
+    from backend.resolve.services.retail_phone import RetailPhoneConfig, RetailPhoneService
+
+    closers = []
+    if settings.retail_provider == "http":
+        from backend.resolve.providers.retail_http import HttpRetailConfig, HttpRetailProvider
+        provider = HttpRetailProvider(HttpRetailConfig.from_environment())
+        closers.append(provider.close)
+    else:
+        provider = PostgresRetailProvider(engine, sandbox_engine, settings.retail_secret)
+    # Until HUTCH's SMS gateway is connected, one-time codes go to the sandbox outbox.
+    sms = OutboxSmsProvider(sandbox_engine, settings.retail_secret) if sandbox_engine is not None else None
+    service = RetailPhoneService(engine, provider, sms, RetailPhoneConfig(
+        sandbox_id=_UUID(settings.retail_sandbox_id), secret=settings.retail_secret,
+        hotline_numbers=settings.retail_hotline_numbers, default_language=settings.retail_default_language))
+    return service, RetailIntentClassifier(GeminiModelClient.from_env()), closers
 
 
 class DatabaseProbe(Protocol):
@@ -120,6 +144,12 @@ def create_app(
                 answerer=GroundedAnswerer(model) if model else None,
             )
         application.state.conversation_service = active_conversation_service
+        application.state.retail_phone = None
+        retail_closers = []
+        if active_settings.retail_enabled and hasattr(active_database, "engine"):
+            application.state.retail_phone, application.state.retail_classifier, retail_closers = _build_retail(
+                active_settings, active_database.engine, sandbox_engine)
+            logger.info("Retail hotline enabled (provider=%s)", active_settings.retail_provider)
         application.state.operation_runner = None
         crm = None
         if sandbox_engine is not None and hasattr(active_database, "engine") and resolve_facade is None:
@@ -158,6 +188,8 @@ def create_app(
                     pass
             if crm is not None:
                 crm.close()
+            for close in retail_closers:
+                close()
             if sandbox_database is not None:
                 sandbox_database.close()
             active_database.close()
@@ -175,6 +207,7 @@ def create_app(
     application.include_router(build_action_router())
     application.include_router(build_review_router())
     application.include_router(build_voice_router())
+    application.include_router(build_telephony_router(_signed_body, _verify_signed_body, _parse_signed_model))
 
     application.middleware("http")(create_request_middleware(logging.getLogger("hutch_resolve.http")))
     application.add_middleware(RequestBodyLimitMiddleware, max_bytes=1_048_576)

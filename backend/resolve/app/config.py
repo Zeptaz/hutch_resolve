@@ -41,6 +41,13 @@ class Settings:
     # Seeded one-shot faults (missing snapshots, lost responses...) are test controls. They stay off
     # unless explicitly enabled, so a demo or hosted run never degrades a customer's first answers.
     sandbox_faults_enabled: bool = False
+    # Retail hotline pilot (phone calls through the telephony gateway).
+    retail_enabled: bool = False
+    retail_provider: str = "mock"
+    retail_sandbox_id: str = "00000000-0000-0000-0000-000000000001"
+    retail_secret: bytes | None = None
+    retail_hotline_numbers: frozenset[str] = frozenset()
+    retail_default_language: str = "en"
 
     @classmethod
     def from_environment(cls) -> Settings:
@@ -163,6 +170,25 @@ class Settings:
         if crm_provider not in {"mock", "hubspot"}:
             raise RuntimeError("CRM_PROVIDER must be mock or hubspot")
         hubspot = HubSpotConfig.from_environment() if crm_provider == "hubspot" else None
+        retail_flag = os.getenv("RESOLVE_RETAIL_ENABLED", "false").strip().lower()
+        if retail_flag not in {"true", "false"}:
+            raise RuntimeError("RESOLVE_RETAIL_ENABLED must be true or false")
+        retail_provider = os.getenv("RETAIL_PROVIDER", "mock").strip().lower() or "mock"
+        if retail_provider not in {"mock", "http"}:
+            raise RuntimeError("RETAIL_PROVIDER must be mock or http")
+        retail_secret_text = os.getenv("RETAIL_SECRET_KEY", "")
+        retail_secret = retail_secret_text.encode("utf-8") if retail_secret_text else None
+        if retail_flag == "true" and (retail_secret is None or len(retail_secret) != 32):
+            raise RuntimeError("RETAIL_SECRET_KEY must contain exactly 32 bytes when the retail hotline is enabled")
+        retail_sandbox_id = os.getenv("RETAIL_SANDBOX_ID", "00000000-0000-0000-0000-000000000001").strip()
+        try:
+            UUID(retail_sandbox_id)
+        except ValueError as exc:
+            raise RuntimeError("RETAIL_SANDBOX_ID must be a UUID") from exc
+        retail_numbers = frozenset(v.strip() for v in os.getenv("RETAIL_HOTLINE_NUMBERS", "").split(",") if v.strip())
+        retail_language = os.getenv("RETAIL_DEFAULT_LANGUAGE", "en").strip().lower()
+        if retail_language not in {"en", "si", "ta"}:
+            raise RuntimeError("RETAIL_DEFAULT_LANGUAGE must be en, si or ta")
         return cls(
             database_url=database_url,
             app_origins=origins,
@@ -182,4 +208,10 @@ class Settings:
             hubspot=hubspot,
             package_activation_enabled=package_flag == "true",
             sandbox_faults_enabled=faults_flag == "true",
+            retail_enabled=retail_flag == "true",
+            retail_provider=retail_provider,
+            retail_sandbox_id=retail_sandbox_id,
+            retail_secret=retail_secret,
+            retail_hotline_numbers=retail_numbers,
+            retail_default_language=retail_language,
         )

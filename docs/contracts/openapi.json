@@ -3691,6 +3691,296 @@
           }
         }
       }
+    },
+    "/integrations/telephony/sessions": {
+      "post": {
+        "operationId": "open_phone_session",
+        "summary": "open phone session",
+        "description": "Signed by the Voice telephony worker. Opens a retail hotline call for an inbound call UUID, caller and dialed number; returns the binding for later turns, keypad entries and lifecycle events, plus the opening reply. Replays by event_id; a different body for the same call is 409. Dialed numbers outside RETAIL_HOTLINE_NUMBERS are 404. 503 RETAIL_HOTLINE_DISABLED when the pilot flag is off.",
+        "tags": [
+          "Telephony integration"
+        ],
+        "x-owner": "Harry",
+        "security": [
+          {
+            "VoiceSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelephonySessionResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Correlation ID"
+              }
+            }
+          },
+          "401": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Voice-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "X-Voice-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Voice-Body-Sha256",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelephonySessionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/telephony/keypad": {
+      "post": {
+        "operationId": "receive_keypad",
+        "summary": "receive keypad entry",
+        "description": "Signed by the Voice telephony worker. Digits typed for a keypad request (retailer_id, otp, decision); empty digits mean the caller timed out. Digits are verified and discarded; only their count is stored. A decision must name the proposal id and hash it answers.",
+        "tags": [
+          "Telephony integration"
+        ],
+        "x-owner": "Harry",
+        "security": [
+          {
+            "VoiceSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceTurnResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Correlation ID"
+              }
+            }
+          },
+          "401": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error; see shared contract codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Voice-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "X-Voice-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Voice-Body-Sha256",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeypadInputRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7001,6 +7291,31 @@
             "default": false,
             "title": "End Session",
             "type": "boolean"
+          },
+          "keypad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeypadRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Phone calls only: Resolve asks the gateway to collect keypad digits next."
+          },
+          "transfer_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,40}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Phone calls only: after this reply is spoken, transfer the call to this human agent queue."
           }
         },
         "required": [
@@ -9318,6 +9633,213 @@
           "history"
         ],
         "title": "InvestigationOutcome",
+        "type": "object"
+      },
+      "KeypadRequest": {
+        "additionalProperties": false,
+        "description": "Resolve asks a phone caller to type digits; the gateway captures them, never the model.",
+        "properties": {
+          "purpose": {
+            "enum": [
+              "retailer_id",
+              "otp",
+              "decision"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "min_digits": {
+            "maximum": 16,
+            "minimum": 1,
+            "title": "Min Digits",
+            "type": "integer"
+          },
+          "max_digits": {
+            "maximum": 16,
+            "minimum": 1,
+            "title": "Max Digits",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "default": 12,
+            "maximum": 60,
+            "minimum": 3,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Proposal Id"
+          },
+          "proposal_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Proposal Hash"
+          }
+        },
+        "required": [
+          "purpose",
+          "min_digits",
+          "max_digits"
+        ],
+        "title": "KeypadRequest",
+        "type": "object"
+      },
+      "KeypadInputRequest": {
+        "additionalProperties": false,
+        "description": "Digits a phone caller typed, delivered by the gateway; ``digits`` is empty on timeout.",
+        "properties": {
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "voice_session_id": {
+            "title": "Voice Session Id",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "retailer_id",
+              "otp",
+              "decision"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "digits": {
+            "default": "",
+            "maxLength": 16,
+            "pattern": "^[0-9]*$",
+            "title": "Digits",
+            "type": "string"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Proposal Id"
+          },
+          "proposal_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Proposal Hash"
+          }
+        },
+        "required": [
+          "binding_id",
+          "voice_session_id",
+          "event_id",
+          "purpose"
+        ],
+        "title": "KeypadInputRequest",
+        "type": "object"
+      },
+      "TelephonySessionRequest": {
+        "additionalProperties": false,
+        "description": "Voice asks Resolve to open a conversation for an inbound phone call (HMAC-signed).",
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "call_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "caller_number": {
+            "maxLength": 20,
+            "minLength": 3,
+            "pattern": "^\\+?[0-9]+$",
+            "title": "Caller Number",
+            "type": "string"
+          },
+          "dialed_number": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^\\+?[0-9*#]+$",
+            "title": "Dialed Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "call_id",
+          "caller_number",
+          "dialed_number"
+        ],
+        "title": "TelephonySessionRequest",
+        "type": "object"
+      },
+      "TelephonySessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "voice_session_id": {
+            "title": "Voice Session Id",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "en",
+              "si",
+              "ta"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "opening": {
+            "$ref": "#/components/schemas/VoiceTurnResponse"
+          }
+        },
+        "required": [
+          "binding_id",
+          "conversation_id",
+          "voice_session_id",
+          "language",
+          "opening"
+        ],
+        "title": "TelephonySessionResponse",
         "type": "object"
       }
     },

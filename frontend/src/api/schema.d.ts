@@ -532,6 +532,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/telephony/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * open phone session
+         * @description Signed by the Voice telephony worker. Opens a retail hotline call for an inbound call UUID, caller and dialed number; returns the binding for later turns, keypad entries and lifecycle events, plus the opening reply. Replays by event_id; a different body for the same call is 409. Dialed numbers outside RETAIL_HOTLINE_NUMBERS are 404. 503 RETAIL_HOTLINE_DISABLED when the pilot flag is off.
+         */
+        post: operations["open_phone_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/telephony/keypad": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * receive keypad entry
+         * @description Signed by the Voice telephony worker. Digits typed for a keypad request (retailer_id, otp, decision); empty digits mean the caller timed out. Digits are verified and discarded; only their count is stored. A decision must name the proposal id and hash it answers.
+         */
+        post: operations["receive_keypad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1690,6 +1730,16 @@ export interface components {
              * @default false
              */
             end_session: boolean;
+            /**
+             * @description Phone calls only: Resolve asks the gateway to collect keypad digits next.
+             * @default null
+             */
+            keypad: components["schemas"]["KeypadRequest"] | null;
+            /**
+             * @description Phone calls only: after this reply is spoken, transfer the call to this human agent queue.
+             * @default null
+             */
+            transfer_to: string | null;
         };
         /** VoiceEventRequest */
         VoiceEventRequest: {
@@ -2351,6 +2401,97 @@ export interface components {
             notes: string[];
             /** History */
             history: components["schemas"]["SupportHistoryItem"][];
+        };
+        /**
+         * KeypadRequest
+         * @description Resolve asks a phone caller to type digits; the gateway captures them, never the model.
+         */
+        KeypadRequest: {
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "retailer_id" | "otp" | "decision";
+            /** Min Digits */
+            min_digits: number;
+            /** Max Digits */
+            max_digits: number;
+            /**
+             * Timeout Seconds
+             * @default 12
+             */
+            timeout_seconds: number;
+            /**
+             * Proposal Id
+             * @default null
+             */
+            proposal_id: string | null;
+            /**
+             * Proposal Hash
+             * @default null
+             */
+            proposal_hash: string | null;
+        };
+        /**
+         * KeypadInputRequest
+         * @description Digits a phone caller typed, delivered by the gateway; ``digits`` is empty on timeout.
+         */
+        KeypadInputRequest: {
+            /** Binding Id */
+            binding_id: string;
+            /** Voice Session Id */
+            voice_session_id: string;
+            /** Event Id */
+            event_id: string;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "retailer_id" | "otp" | "decision";
+            /**
+             * Digits
+             * @default
+             */
+            digits: string;
+            /**
+             * Proposal Id
+             * @default null
+             */
+            proposal_id: string | null;
+            /**
+             * Proposal Hash
+             * @default null
+             */
+            proposal_hash: string | null;
+        };
+        /**
+         * TelephonySessionRequest
+         * @description Voice asks Resolve to open a conversation for an inbound phone call (HMAC-signed).
+         */
+        TelephonySessionRequest: {
+            /** Event Id */
+            event_id: string;
+            /** Call Id */
+            call_id: string;
+            /** Caller Number */
+            caller_number: string;
+            /** Dialed Number */
+            dialed_number: string;
+        };
+        /** TelephonySessionResponse */
+        TelephonySessionResponse: {
+            /** Binding Id */
+            binding_id: string;
+            /** Conversation Id */
+            conversation_id: string;
+            /** Voice Session Id */
+            voice_session_id: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "si" | "ta";
+            opening: components["schemas"]["VoiceTurnResponse"];
         };
     };
     responses: never;
@@ -4863,6 +5004,192 @@ export interface operations {
             };
             /** @description Error; see shared contract codes */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    open_phone_session: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Voice-Timestamp": string;
+                "X-Voice-Event-Id": string;
+                "X-Voice-Body-Sha256": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelephonySessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Correlation ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelephonySessionResponse"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    receive_keypad: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Voice-Timestamp": string;
+                "X-Voice-Event-Id": string;
+                "X-Voice-Body-Sha256": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeypadInputRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Correlation ID */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceTurnResponse"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error; see shared contract codes */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

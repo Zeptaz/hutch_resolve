@@ -1,4 +1,4 @@
-# Shared implementation contracts v1.3.0
+# Shared implementation contracts v1.4.0
 
 **Mixed implementation status.** Resolve implements health/readiness, session lifecycle, scoped case APIs, deterministic investigation and action services, receipts, agent review, text conversation routes and the signed Voice bridge. The conversation controller is mounted in the same process and uses Resolve's persisted turn claims and facade. The combined customer chat/call and agent frontend builds. PostgreSQL verifies text replay, guest upgrade, action/worker recovery, dashboard review, package/quota behavior and signed Voice consent. Agent-authorized stalled-turn reconciliation is defined below and covered on disposable PostgreSQL. Real browser microphone/model qualification and release soak remain open. See [OpenAPI 3.1](contracts/openapi.json). [Examples](contracts/examples.json) are synthetic design fixtures. Harry owns shared contracts; revise these documents before implementations diverge.
 
@@ -81,6 +81,8 @@ All paths use `/api/v1`; OpenAPI defines exact fields and response models. Sessi
 | POST /conversations/{id}/voice-sessions | Implemented: customer session, Origin+CSRF, session/account/run-scoped binding, outbound Voice grant ->201 VoiceSessionGrant |
 | POST /integrations/voice/turns; /events | Implemented: strict signed body, active binding scope and durable event/turn replay -> Voice result/ack through the mounted conversation service |
 | POST /integrations/voice/decision-results | Voice HMAC body `{binding_id, voice_session_id, event_id, client_turn_id}` -> VoiceTurnResponse projected from the exact completed browser `action_decision`. Requires an active binding, the same customer session/conversation, and the latest proposal presented by that binding. Read-only; missing or mismatched decisions return 404. `end_session` is false so the call can continue. Voice bindings last at most 420 seconds and remain bounded by session and conversation expiry; browser grants remain at most 60 seconds. |
+| POST /integrations/telephony/sessions | Retail hotline pilot (v1.4.0). Voice telephony worker HMAC body `{event_id, call_id, caller_number, dialed_number}` -> TelephonySessionResponse `{binding_id, conversation_id, voice_session_id, language, opening}`. Creates a `resolve.phone_calls` row (identity AWAITING_ID); the opening reply asks for the retailer ID by keypad. Requires `RESOLVE_RETAIL_ENABLED=true` and a dialed number in `RETAIL_HOTLINE_NUMBERS`. |
+| POST /integrations/telephony/keypad | Voice HMAC body `{binding_id, voice_session_id, event_id, purpose: retailer_id/otp/decision, digits, proposal_id?, proposal_hash?}` -> VoiceTurnResponse. Empty digits = timeout. Digits are verified and never stored. |
 | GET /agent/cases | Implemented: filters, exact case/line alias search, signed cursor -> scoped queue |
 | GET /agent/cases/{id} | Implemented: sandbox-scoped AgentCaseDetail |
 | PATCH /agent/cases/{id}/review | Implemented: versioned/idempotent review and internal note; delivered mock ticket gets a durable sync job |
@@ -229,3 +231,19 @@ Typed in-process ports: get_account, get_statement, list_recharges, list_offers/
 | VITE_API_BASE_URL | Browser build | /api/v1; no secret |
 
 New settings are planned; implementation will update `.env.example`. This documentation task provisions no credentials. Contract gates: schema/example validation; runtime OpenAPI parity; shared facade tests against fakes/real services; strict Voice parsing; role/replay/stale-version tests; browser partial/pending states. Breaking changes require explicit contract version/update note and coordinated Voice deployment.
+
+
+## Retail hotline telephony (v1.4.0)
+
+Phone calls arrive from the PBX (Asterisk) over AudioSocket at the Voice telephony worker. The worker opens a call with `POST /integrations/telephony/sessions`; the returned binding then uses the existing `/integrations/voice/turns` and `/integrations/voice/events` routes, which Resolve routes to the retail phone service when the binding is a phone call. Retailers are not prepaid subscriber accounts: phone-call state lives in `resolve.phone_calls`, `phone_events`, `retail_actions` and `retail_identity_failures`, not in subscriber-scoped sessions, bindings or cases.
+
+VoiceTurnResponse gains two optional phone-only fields; browser calls never receive them:
+
+* `keypad {purpose, min_digits, max_digits, timeout_seconds, proposal_id?, proposal_hash?}`: the gateway must collect digits next. While collecting, caller audio to the model is replaced with silence. A `decision` request names the exact proposal it answers.
+* `transfer_to`: after this reply is spoken, the gateway ends the AudioSocket and the dialplan queues the caller for that human queue (`retail_agents`).
+
+Identity is step-up. Reading the wallet balance or transactions requires the caller number to match the retailer's registered number (compared as keyed HMAC pseudonyms) and the retailer ID typed on the keypad. A PIN reset additionally requires a 6-digit one-time code sent by SMS to the registered number (5-minute expiry, 3 attempts). Unknown ID and wrong number receive the same reply. Three failed ID entries, three failed codes, five failures for one ID in 30 minutes or ten from one caller number in 60 minutes lock the call and transfer it.
+
+`RESET_RETAILER_PIN` (action registry) is proposed with a SHA-256 proposal hash and 5-minute expiry and confirmed only by keypad `1` (`2` declines). The provider resets the PIN with an idempotency key derived from the action id; Resolve never generates or sees the new PIN. The sandbox provider stores only a scrypt hash and writes the SMS to an encrypted outbox in the same transaction. The action's receipt (status, provider reference, masked delivery number, proposal hash, keypad confirmation) is stored with its SHA-256 digest. UNKNOWN or FAILED outcomes transfer the caller.
+
+Retail providers: `RETAIL_PROVIDER=mock` (sandbox tables) or `http` (`RETAIL_HTTP_BASE_URL`, `RETAIL_HTTP_TOKEN`; proposed paths in `backend/resolve/providers/retail_http.py`). `RETAIL_SECRET_KEY` (32 bytes) keys the pseudonyms, one-time codes and the sandbox SMS outbox encryption.
