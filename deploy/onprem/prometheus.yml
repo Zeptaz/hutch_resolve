@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: resolve
+    metrics_path: /api/v1/metrics
+    static_configs: [{targets: ["resolve:8080"]}]
+  - job_name: voice-telephony
+    static_configs: [{targets: ["voice-telephony-1:8091", "voice-telephony-2:8091"]}]

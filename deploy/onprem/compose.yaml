@@ -1,0 +1,136 @@
+# HUTCH retail hotline pilot: the whole on-premises stack on one Docker host.
+#
+#   cp deploy/onprem/.env.onprem.example deploy/onprem/.env   # fill every secret
+#   docker compose -f deploy/onprem/compose.yaml --env-file deploy/onprem/.env up -d --build
+#   docker compose -f deploy/onprem/compose.yaml --profile observability up -d   # + Prometheus
+#
+# Only Gemini (generativelanguage.googleapis.com:443) is reached outside the data centre.
+# Web UI: http://<host>:8081 behind HUTCH's TLS reverse proxy. SIP: 5060/udp, RTP 10000-10099/udp.
+# Multi-VM production splits these services across VMs (see docs/pilot/architecture); the
+# environment variables stay the same.
+
+name: hutch-hotline
+
+x-voice-env: &voice-env
+  HUTCH_RESOLVE_BASE_URL: http://resolve:8080/api/v1
+  HUTCH_RESOLVE_HMAC_SECRET: ${VOICE_HMAC_SECRET:?set VOICE_HMAC_SECRET}
+  HUTCH_VOICE_GRANT_SECRET: ${VOICE_GRANT_SECRET:?set VOICE_GRANT_SECRET}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  VOICE_LIVE_BACKEND: ${VOICE_LIVE_BACKEND:-gemini}
+  GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-models/gemini-3.1-flash-live-preview}
+  GEMINI_LIVE_INPUT_LANGUAGES: ${GEMINI_LIVE_INPUT_LANGUAGES:-si-LK,en-US,ta-IN}
+  TELEPHONY_AUDIOSOCKET_PORT: "9092"
+  TELEPHONY_CONTROL_ALLOWED_IPS: ${HOTLINE_SUBNET:-10.250.17.0/24}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hutch_resolve
+      POSTGRES_USER: hutch_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      SANDBOX_DB_USER: hutch_sandbox
+      SANDBOX_DB_PASSWORD: ${SANDBOX_DB_PASSWORD:?set SANDBOX_DB_PASSWORD}
+      RESOLVE_DB_USER: hutch_resolve_app
+      RESOLVE_DB_PASSWORD: ${RESOLVE_DB_PASSWORD:?set RESOLVE_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ../../database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hutch_admin -d hutch_resolve && test -f \"$${PGDATA}/.hutch_initialized\""]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    networks: [hotline]
+
+  migrate:
+    build: ../..
+    image: ${RESOLVE_IMAGE:-hutch/resolve:pilot}
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://hutch_admin:${POSTGRES_PASSWORD}@postgres:5432/hutch_resolve
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+    networks: [hotline]
+
+  resolve:
+    image: ${RESOLVE_IMAGE:-hutch/resolve:pilot}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://hutch_resolve_app:${RESOLVE_DB_PASSWORD}@postgres:5432/hutch_resolve
+      SANDBOX_DATABASE_URL: postgresql+psycopg://hutch_sandbox:${SANDBOX_DB_PASSWORD}@postgres:5432/hutch_resolve
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?set APP_SECRET_KEY}
+      APP_ORIGINS: ${APP_ORIGINS:?set APP_ORIGINS (the dashboard URL)}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-true}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+      DEMO_IDENTITIES_JSON: ${DEMO_IDENTITIES_JSON:-{}}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      VOICE_BASE_URL: ""
+      VOICE_HMAC_SECRET: ${VOICE_HMAC_SECRET}
+      RESOLVE_RETAIL_ENABLED: "true"
+      RETAIL_PROVIDER: ${RETAIL_PROVIDER:-mock}
+      RETAIL_HTTP_BASE_URL: ${RETAIL_HTTP_BASE_URL:-}
+      RETAIL_HTTP_TOKEN: ${RETAIL_HTTP_TOKEN:-}
+      RETAIL_SECRET_KEY: ${RETAIL_SECRET_KEY:?set RETAIL_SECRET_KEY (32 bytes)}
+      RETAIL_HOTLINE_NUMBERS: ${RETAIL_HOTLINE_NUMBERS:?set RETAIL_HOTLINE_NUMBERS}
+      RETAIL_DEFAULT_LANGUAGE: ${RETAIL_DEFAULT_LANGUAGE:-si}
+      LKR_PER_USD: ${LKR_PER_USD:-300}
+      METRICS_ALLOWED_IPS: ${HOTLINE_SUBNET:-10.250.17.0/24}
+      CRM_PROVIDER: mock
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [hotline]
+
+  web:
+    build: {context: ../.., dockerfile: frontend/Dockerfile}
+    image: ${WEB_IMAGE:-hutch/web:pilot}
+    restart: unless-stopped
+    ports: ["${WEB_BIND:-127.0.0.1}:8081:8081"]
+    depends_on: [resolve]
+    networks: [hotline]
+
+  voice-telephony-1: &telephony
+    build: ${VOICE_REPO:-../../../hutch_zeptazvoice_updated_main}
+    image: ${VOICE_IMAGE:-zeptaz/voice:pilot}
+    restart: unless-stopped
+    environment: *voice-env
+    depends_on: [resolve]
+    networks: [hotline]
+
+  voice-telephony-2:
+    <<: *telephony
+
+  asterisk:
+    build: ${VOICE_REPO:-../../../hutch_zeptazvoice_updated_main}/deploy/asterisk
+    image: ${ASTERISK_IMAGE:-zeptaz/asterisk:pilot}
+    restart: unless-stopped
+    environment:
+      VOICE_WORKERS: voice-telephony-1,voice-telephony-2
+      SIP_6001_PASSWORD: ${SIP_6001_PASSWORD:?set SIP_6001_PASSWORD}
+      SIP_6002_PASSWORD: ${SIP_6002_PASSWORD:?set SIP_6002_PASSWORD}
+      SBC_HOST: ${SBC_HOST:-127.0.0.2}
+    ports:
+      - "5060:5060/udp"
+      - "10000-10099:10000-10099/udp"
+    depends_on: [voice-telephony-1, voice-telephony-2]
+    networks: [hotline]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    restart: unless-stopped
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [hotline]
+
+volumes:
+  pgdata:
+
+networks:
+  hotline:
+    ipam:
+      config:
+        - subnet: ${HOTLINE_SUBNET:-10.250.17.0/24}
