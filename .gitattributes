@@ -1,1 +1,6 @@
+# Executed or parsed inside Linux containers: keep LF line endings on every platform.
 *.sh text eol=lf
+Dockerfile text eol=lf
+*.conf text eol=lf
+deploy/** text eol=lf
+database/** text eol=lf
