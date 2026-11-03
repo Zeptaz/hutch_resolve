@@ -19,6 +19,8 @@ from .conversation_api import build_conversation_router
 from .review_api import build_review_router
 from .voice_api import _parse_signed_model, _signed_body, _verify_signed_body, build_voice_router
 from .telephony_api import build_telephony_router
+from .phone_api import build_phone_router
+from .log_redaction import install as install_log_redaction
 from .voice_client import VoiceSessionClient
 from .config import Settings
 from .database import Database
@@ -83,6 +85,7 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        install_log_redaction()
         active_database = database
         active_settings = settings
         sandbox_database = None
@@ -208,6 +211,7 @@ def create_app(
     application.include_router(build_review_router())
     application.include_router(build_voice_router())
     application.include_router(build_telephony_router(_signed_body, _verify_signed_body, _parse_signed_model))
+    application.include_router(build_phone_router())
 
     application.middleware("http")(create_request_middleware(logging.getLogger("hutch_resolve.http")))
     application.add_middleware(RequestBodyLimitMiddleware, max_bytes=1_048_576)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LogOut } from 'lucide-react'
-import { Outlet, useMatch } from 'react-router'
+import { NavLink, Outlet, useLocation, useMatch } from 'react-router'
 import { BrandMark } from '@/components/BrandMark'
 import { SimulationBanner } from '@/components/SimulationBanner'
 import { ErrorState, LoadingState } from '@/components/states'
@@ -39,6 +39,7 @@ function AgentGate() {
     caseScroller.current?.scrollTo({ top: 0, behavior: 'instant' })
   }, [openCaseId])
 
+  const callsOpen = useLocation().pathname.startsWith('/agent/calls')
   if (status === 'restoring') return <LoadingState label="Checking your session…" />
   if (status === 'error') return <ErrorState title="Could not reach Resolve" error={error} onRetry={retry} />
   if (status !== 'active' || !session) return <AgentLogin expired={status === 'expired'} />
@@ -49,6 +50,12 @@ function AgentGate() {
         <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
           <BrandMark subtitle="Review dashboard" />
           <div className="flex items-center gap-2">
+            <NavLink
+              to={callsOpen ? '/agent' : '/agent/calls'}
+              className="rounded-md px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            >
+              {callsOpen ? 'Review queue' : 'Phone calls'}
+            </NavLink>
             <span className="hidden rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground sm:inline">
               Signed in as <span className="font-semibold text-foreground">{session.principal_id}</span>
             </span>

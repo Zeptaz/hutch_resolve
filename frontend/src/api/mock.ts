@@ -148,6 +148,16 @@ function route(realm: Realm, method: string, path: string, opts: RequestOptions)
   }
   if (isExpired(state.agent)) return fail(401, 'SESSION_EXPIRED', 'agent session expired.')
 
+  if (method === 'GET' && path === '/agent/phone-calls') {
+    if (isExpired(state.agent)) return fail(401, 'UNAUTHENTICATED', 'no agent session.')
+    return ok({ items: MOCK_PHONE_CALLS })
+  }
+  if (method === 'GET' && path.startsWith('/agent/phone-calls/')) {
+    if (isExpired(state.agent)) return fail(401, 'UNAUTHENTICATED', 'no agent session.')
+    const call = MOCK_PHONE_CALLS.find((c) => path.endsWith(c.id))
+    return call ? ok({ ...call, timeline: [{ kind: 'OPENING', intent: null, detail: {}, at: call.created_at }], actions: [] })
+      : fail(404, 'NOT_FOUND', 'Phone call was not found')
+  }
   if (method === 'GET' && path === '/agent/cases') {
     const q = (opts.query ?? {}) as Record<string, string | undefined>
     const items = queueRows().filter(
@@ -278,3 +288,12 @@ export const mockControls = {
     save()
   },
 }
+
+// Synthetic retail hotline calls for mock mode (masked callers only).
+const MOCK_PHONE_CALLS = [
+  { id: '0f6b1a2c-1111-4a3e-9d3b-000000000001', call_id: '4b1f6f2e-7c55-4a3e-9d3b-2f1f6a0c9e11', caller_masked: '*******0039',
+    dialed_number: '1717', language: 'si', identity_state: 'VERIFIED_CALLER', created_at: '2026-10-02T06:15:00Z',
+    ended_at: '2026-10-02T06:16:12Z', disposition: 'hangup', duration_seconds: 72, cost_lkr_cents: 1180,
+    price_version: 'gemini-live-preview-2026-10-05', turns: 3, intents: ['WALLET_BALANCE', 'TRANSACTIONS', 'GOODBYE'],
+    action_status: null, active: false },
+]

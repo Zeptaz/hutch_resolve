@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -234,3 +234,24 @@ def test_calls_to_numbers_that_are_not_the_hotline_are_refused():
         gw.post("/api/v1/integrations/telephony/sessions", {
             "event_id": str(uuid4()), "call_id": str(uuid4()), "caller_number": random_caller(),
             "dialed_number": "999"}, expect=404)
+
+
+def test_agent_sees_phone_calls_with_masked_callers_and_metrics_are_restricted():
+    url, sandbox_url = os.environ["RETAIL_IT_DATABASE_URL"], os.environ["RETAIL_IT_SANDBOX_URL"]
+    engine = create_engine(url)
+    app = create_app(database=Database(engine), settings=_settings(url, sandbox_url))
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        client.app.state.retail_classifier._model = None
+        gw = Gateway(client)
+        caller = random_caller()
+        gw.open(caller)
+        from backend.resolve.app.phone_api import call_detail, list_calls
+        calls = list_calls(engine, 20)
+        mine = next(c for c in calls if c["id"] == gw.binding)
+        assert mine["caller_masked"].endswith(caller[-4:]) and caller not in str(mine)
+        assert call_detail(engine, UUID(gw.binding))["timeline"][0]["kind"] == "OPENING"
+        metrics = client.get("/api/v1/metrics")
+        assert metrics.status_code == 200 and "hotline_calls_24h" in metrics.text
+        assert client.get("/api/v1/agent/phone-calls").status_code == 401
+    with TestClient(app, client=("10.9.9.9", 50000)) as client:
+        assert client.get("/api/v1/metrics").status_code == 403

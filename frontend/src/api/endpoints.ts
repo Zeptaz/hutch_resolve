@@ -61,3 +61,35 @@ export const agentApi = {
   updateReview: (caseId: string, body: ReviewRequest, idempotencyKey: string) =>
     request<ReviewResult>('agent', 'PATCH', `/agent/cases/${caseId}/review`, { body, idempotencyKey }),
 }
+
+// Retail hotline phone calls (agent dashboard). Callers are masked; digits and transcripts are never stored.
+export interface PhoneCallRow {
+  id: string
+  call_id: string
+  caller_masked: string
+  dialed_number: string
+  language: string
+  identity_state: string
+  created_at: string
+  ended_at: string | null
+  disposition: string | null
+  duration_seconds: number | null
+  cost_lkr_cents: number | null
+  price_version: string | null
+  turns: number
+  intents: string[]
+  action_status: string | null
+  active: boolean
+}
+
+export interface PhoneCallDetail extends PhoneCallRow {
+  timeline: { kind: string; intent: string | null; detail: Record<string, unknown> | null; at: string }[]
+  actions: { id: string; action_type: string; status: string; consequences: string; receipt_digest: string | null }[]
+}
+
+export const phoneApi = {
+  listCalls: (signal?: AbortSignal) =>
+    request<{ items: PhoneCallRow[] }>('agent', 'GET', '/agent/phone-calls', { signal }),
+  getCall: (id: string, signal?: AbortSignal) =>
+    request<PhoneCallDetail>('agent', 'GET', `/agent/phone-calls/${id}`, { signal }),
+}

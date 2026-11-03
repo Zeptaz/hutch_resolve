@@ -33,6 +33,7 @@ const router = createBrowserRouter([
         children: [
           { index: true, lazy: async () => ({ Component: (await import('@/routes/agent/CaseDetail')).NoCaseSelected }) },
           { path: 'cases/:caseId', lazy: async () => ({ Component: (await import('@/routes/agent/CaseDetail')).CaseDetailRoute }) },
+          { path: 'calls', lazy: async () => ({ Component: (await import('@/routes/agent/PhoneCalls')).PhoneCallsRoute }) },
         ],
       },
       { path: '*', element: <EmptyState title="Page not found" description="Check the address and try again." /> },
