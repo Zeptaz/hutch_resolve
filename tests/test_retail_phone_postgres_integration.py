@@ -176,10 +176,21 @@ def test_retailer_checks_balance_and_transactions_then_resets_pin_by_keypad():
 
         bye = gw.say("no thanks, that's all")
         assert bye["end_session"] is True
+        gw.post("/api/v1/integrations/voice/events", {
+            "binding_id": gw.binding, "voice_session_id": gw.session, "event_id": str(uuid4()),
+            "event_type": "usage", "details": {"duration_seconds": 95, "usage": {
+                "prompt_tokens": 9200, "response_tokens": 1500, "prompt_by_modality": {"AUDIO": 1500, "TEXT": 7700},
+                "response_by_modality": {"AUDIO": 1500}, "model": "test", "channel": "phone"}}})
         ack, _ = gw.post("/api/v1/integrations/voice/events", {
             "binding_id": gw.binding, "voice_session_id": gw.session, "event_id": str(uuid4()),
             "event_type": "disconnected", "details": {"ended_at": 1}})
         assert ack["accepted"] is True
+        with engine.connect() as connection:
+            call = connection.execute(text(
+                "SELECT duration_seconds,cost_lkr_cents,price_version,ended_at,disposition FROM resolve.phone_calls WHERE id=:b"),
+                {"b": gw.binding}).mappings().one()
+        assert call["duration_seconds"] == 95 and call["cost_lkr_cents"] > 0 and call["price_version"]
+        assert call["ended_at"] is not None and call["disposition"] == "hangup"
 
 
 def test_wrong_number_or_unknown_id_locks_after_three_tries_and_transfers():

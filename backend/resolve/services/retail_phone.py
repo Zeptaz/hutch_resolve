@@ -37,6 +37,7 @@ from backend.resolve import actions as action_registry
 from backend.resolve.providers.retail import (
     RetailRejected, RetailUnavailable, RetailWalletProvider, SmsProvider, mask_msisdn, normalise_msisdn)
 
+from .call_pricing import price
 from .retail_intents import SERVICE_INTENTS, Classification, RetailIntent
 
 logger = logging.getLogger("hutch_resolve.retail")
@@ -574,6 +575,21 @@ class RetailPhoneService:
             if prior is not None:
                 return prior
             ack = {"accepted": True, "event_id": event_id}
+            if event_type == "usage" and isinstance(details.get("usage"), dict):
+                usage = details["usage"]
+                try:
+                    cost = price(usage)
+                except (KeyError, ValueError, TypeError):
+                    cost = None
+                connection.execute(text("""
+                    UPDATE resolve.phone_calls SET duration_seconds=:duration,prompt_tokens=:prompt,
+                      response_tokens=:response,usage=CAST(:usage AS jsonb),cost_usd_micros=:usd,
+                      cost_lkr_cents=:lkr,price_version=:version WHERE id=:id
+                """), {"duration": int(details.get("duration_seconds") or 0),
+                       "prompt": int(usage.get("prompt_tokens") or 0), "response": int(usage.get("response_tokens") or 0),
+                       "usage": json.dumps(usage), "usd": cost.usd_micros if cost else None,
+                       "lkr": cost.lkr_cents if cost else None, "version": cost.price_version if cost else None,
+                       "id": binding_id})
             if event_type == "disconnected" and row["ended_at"] is None:
                 connection.execute(text("""
                     UPDATE resolve.phone_calls SET ended_at=:now,disposition=COALESCE(disposition,'hangup') WHERE id=:id
