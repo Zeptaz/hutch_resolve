@@ -308,3 +308,8 @@ Local services restarted with this revision; Resolve `/api/v1/healthz` and `/api
 - [x] Resolve exposes a strict HMAC-protected, read-only decision-result lookup keyed by active binding/session and completed browser `client_turn_id`. It verifies the exact proposal was returned to that binding before the authenticated decision; it returns the persisted result with `end_session=false` and does not execute actions.
 - [x] Voice grants bind for at most 420 seconds, capped by session and conversation expiry. Browser grants remain single-use and at most 60 seconds.
 - [x] Resolve focused bridge tests **16 passed** and default backend suite **455 passed, 40 PostgreSQL-gated skipped** as recorded with the implementation update. The route still needs migrated-PostgreSQL and signed live-call qualification. Source changes are local and are not included in the documentation-only commit.
+
+### DOC-VIVA-01: technical viva guide — 2026-10-04
+
+- [x] Documented the Resolve architecture, evidence and balance reconstruction, proposal/confirmation/worker/receipt flow, security, and Voice bridge in `docs/viva-study-guide.md`.
+- Verification: static cross-check against current implementation and shared contracts; no tests run because only documentation changed. Implementation commit: not created. Blockers and remaining work for this documentation task: none.

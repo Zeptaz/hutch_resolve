@@ -1,5 +1,10 @@
 # HUTCH Resolve: team source of truth
 
+### DOC-VIVA-01: viva study guide — 2026-10-04
+
+- [x] Added `docs/viva-study-guide.md`: concise architecture, reconciliation, AI boundary, action lifecycle, security, Voice, demo, and limitations for oral defence. Based on the current code and shared contract; no runtime behavior changed.
+- Verification: static read of the guide and referenced implementation files; no tests run for this documentation-only task. Implementation commit: not created. Remaining work: none for this guide.
+
 ### Voice + CRM release candidate — 2026-10-04, branch `integration/voice-crm` (both repos)
 
 - [x] **hutch_resolve** `integration/voice-crm` = `main` `3c43f3d` (chatbot-fixes + Jayith's landing logo) + `tevin/crm-integration` `05802a8` (HubSpot CRM, CB-004/005, CE-005..012; merge `74de029`) + Harry's `voice_test` `50cb125` (merge `7419ebb`) + CB-006 `b5469aa`. Conflicts: chatbot changelog and SI/TA frontend strings (kept both sides, no duplicate keys); `conversation/service.py` x5 (kept chatbot locale/paragraph/rewrite/keep_exact handling and threaded Harry's Voice channel prompts through `_follow_up`, `_offer_draft`, `_offer_with_alternatives`, `_investigation_draft`); `docs/plans/harry.md` (kept both sections). **hutch_zeptazvoice** `integration/voice-crm` = Harry's `voice_test2` `5bbaae5` (fast-forward of `main`). `main` unchanged in both repos.
