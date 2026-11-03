@@ -3747,7 +3747,8 @@
           "DEACTIVATE_VAS",
           "SEND_SETTINGS_INSTRUCTIONS",
           "CREATE_REVIEW_TICKET",
-          "ACTIVATE_PACKAGE"
+          "ACTIVATE_PACKAGE",
+          "RESET_RETAILER_PIN"
         ]
       },
       "OperationStatus": {
@@ -6893,7 +6894,8 @@
               "DEACTIVATE_VAS",
               "SEND_SETTINGS_INSTRUCTIONS",
               "CREATE_REVIEW_TICKET",
-              "ACTIVATE_PACKAGE"
+              "ACTIVATE_PACKAGE",
+              "RESET_RETAILER_PIN"
             ],
             "title": "Action Type",
             "type": "string"

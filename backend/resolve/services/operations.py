@@ -11,6 +11,7 @@ from uuid import UUID, uuid5, NAMESPACE_URL
 
 from sqlalchemy import Engine, text
 
+from backend.resolve import actions as action_registry
 from backend.resolve.providers.crm import CrmCustomer, CrmRejected, CrmUnavailable, RemoteTicketCrm
 
 from .case_status import refresh_case_status
@@ -93,12 +94,7 @@ class MockSandboxWriter:
                 complaint_type: str, investigation_id: UUID,
                 escalation_reason: str | None = None,
                 evidence_state: str | None = None) -> tuple[str, dict[str, Any]]:
-        provider, operation = {
-            "DEACTIVATE_VAS": ("vas", "deactivate"),
-            "SEND_SETTINGS_INSTRUCTIONS": ("messaging", "send_settings"),
-            "CREATE_REVIEW_TICKET": ("crm", "create_ticket"),
-            "ACTIVATE_PACKAGE": ("package", "activate"),
-        }[action_type]
+        provider, operation = action_registry.provider_operation(action_type)
         with self._engine.connect() as connection:
             existing = connection.execute(text("SELECT request_hash,status,result FROM sandbox.provider_operations WHERE sandbox_id=:sandbox AND provider=:provider AND idempotency_key=:key"),
                 {"sandbox": sandbox_id, "provider": provider, "key": str(operation_id)}).mappings().one_or_none()

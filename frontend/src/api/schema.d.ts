@@ -549,7 +549,7 @@ export interface components {
          */
         EvidenceState: "SUFFICIENT" | "PARTIAL" | "CONFLICTING";
         /** @enum {string} */
-        ActionType: "DEACTIVATE_VAS" | "SEND_SETTINGS_INSTRUCTIONS" | "CREATE_REVIEW_TICKET" | "ACTIVATE_PACKAGE";
+        ActionType: "DEACTIVATE_VAS" | "SEND_SETTINGS_INSTRUCTIONS" | "CREATE_REVIEW_TICKET" | "ACTIVATE_PACKAGE" | "RESET_RETAILER_PIN";
         /**
          * OperationStatus
          * @enum {string}
@@ -1651,7 +1651,7 @@ export interface components {
              * Action Type
              * @enum {string}
              */
-            action_type: "DEACTIVATE_VAS" | "SEND_SETTINGS_INSTRUCTIONS" | "CREATE_REVIEW_TICKET" | "ACTIVATE_PACKAGE";
+            action_type: "DEACTIVATE_VAS" | "SEND_SETTINGS_INSTRUCTIONS" | "CREATE_REVIEW_TICKET" | "ACTIVATE_PACKAGE" | "RESET_RETAILER_PIN";
             /** Target Label */
             target_label: string;
             /** Consequences */

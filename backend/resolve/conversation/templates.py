@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
+from ..actions import ACTIONS as _ACTIONS
 from .dto import ActionType, ComplaintType, DeliveryState, Handoff, Language, OperationStatus
 
 _EN: dict[str, str] = {
@@ -108,12 +109,7 @@ _EN: dict[str, str] = {
     "activation_status": "Your {package} activation: {status}",
 }
 
-_ACTION_LABELS_EN: dict[ActionType, str] = {
-    ActionType.DEACTIVATE_VAS: "stop future renewals",
-    ActionType.SEND_SETTINGS_INSTRUCTIONS: "send settings instructions",
-    ActionType.CREATE_REVIEW_TICKET: "send this to our review team",
-    ActionType.ACTIVATE_PACKAGE: "activate the package",
-}
+_ACTION_LABELS_EN: dict[ActionType, str] = {ActionType(spec.action_type): spec.label_en for spec in _ACTIONS}
 
 _COMPLAINT_LABELS_EN: dict[ComplaintType, str] = {
     ComplaintType.BALANCE_RECHARGE: "balance or recharge",

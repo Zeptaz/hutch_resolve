@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, StrictInt, model_validator
 
+from backend.resolve.actions import ActionTypeName
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -55,7 +57,7 @@ class VoicePackageTerms(StrictModel):
 class VoiceProposal(StrictModel):
     id: str
     proposal_hash: str
-    action_type: Literal["DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"]
+    action_type: ActionTypeName
     target_label: str
     consequences: str
     expires_at: str

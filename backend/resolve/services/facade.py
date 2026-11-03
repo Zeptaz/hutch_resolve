@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 
 from .case_status import refresh_case_status
 
+from backend.resolve import actions as action_registry
 from backend.resolve.app.auth import AuthContext, ResolveError
 from backend.resolve.providers.sandbox import AccountProvider, BalanceProvider, PostgresSandboxProvider, reconcile_quota, reconcile_recharge_records, reconcile_service_status, reconcile_statement
 from .voice_consent import VoiceConsentEvidence
@@ -672,14 +673,16 @@ class ResolveFacade:
                        request_key: str, escalation_reason: str | None = None) -> dict[str, Any]:
         if context.role != "CUSTOMER" or not context.account_id or not context.sandbox_id:
             raise ResolveError(403, "ROLE_FORBIDDEN", "A customer session is required to propose an action")
-        if action_type not in {"DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"}:
+        if not action_registry.is_known(action_type):
             raise ResolveError(422, "ACTION_NOT_ALLOWED", "This action is not supported")
         if action_type == "ACTIVATE_PACKAGE":
             raise ResolveError(422, "ACTION_NOT_ALLOWED", "Package activation requires a Resolve catalogue selection")
+        if action_type not in action_registry.investigation_actions():
+            raise ResolveError(422, "ACTION_NOT_ALLOWED", "This action needs its own verified Resolve flow")
         if not request_key or len(request_key) > 200:
             raise ResolveError(422, "VALIDATION_ERROR", "A stable Idempotency-Key is required")
         case = self._scoped_case(context, case_id)
-        if action_type == "CREATE_REVIEW_TICKET":
+        if action_registry.get(action_type).allows_escalation_reason:
             escalation_reason = escalation_reason.strip() if escalation_reason else None
             if not escalation_reason:
                 issue = str(case["complaint_type"]).replace("_", " ").lower()
@@ -738,13 +741,8 @@ class ResolveFacade:
                 raise ResolveError(422, "ACTION_NOT_ALLOWED", "This one-shot package cannot be activated for the current account state",
                                    details={"reason": "BALANCE_TOO_LOW" if target and target.get("balance_minor") is not None
                                             and target["balance_minor"] < target["price_minor"] else "OFFER_INELIGIBLE"})
-            consequences_by_action = {
-                "DEACTIVATE_VAS": f"Stop future renewals for {target['label']}; past charges remain under investigation.",
-                "SEND_SETTINGS_INSTRUCTIONS": f"Send setup instructions for {target['label']}; this will not change network service.",
-                "CREATE_REVIEW_TICKET": f"Create a human review request for {target['label']}; no account change is made now.",
-            }
-            consequences = (_package_terms_text(target) if action_type == "ACTIVATE_PACKAGE"
-                            else consequences_by_action[action_type])
+            consequences = (_package_terms_text(target) if action_registry.get(action_type).requires_terms
+                            else action_registry.consequence(action_type, target["label"]))
             package_terms = ({"name": target["label"], "price_minor": target["price_minor"], "currency": "LKR",
                 "data_bytes": target["data_bytes"], "validity_seconds": target["validity_seconds"], "recurring": False}
                 if action_type == "ACTIVATE_PACKAGE" else None)

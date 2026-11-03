@@ -82,7 +82,8 @@
       "DEACTIVATE_VAS": "எதிர்கால புதுப்பித்தல்களை நிறுத்த",
       "SEND_SETTINGS_INSTRUCTIONS": "அமைப்பு வழிமுறைகளை அனுப்ப",
       "CREATE_REVIEW_TICKET": "இதை எங்கள் மதிப்பாய்வுக் குழுவிற்கு அனுப்ப",
-      "ACTIVATE_PACKAGE": "பேக்கேஜைச் செயல்படுத்துதல்"
+      "ACTIVATE_PACKAGE": "பேக்கேஜைச் செயல்படுத்துதல்",
+      "RESET_RETAILER_PIN": "உங்கள் wallet PIN-ஐ மீட்டமைக்க"
     },
     "complaint_labels": {
       "BALANCE_RECHARGE": "பேலன்ஸ் அல்லது ரீசார்ஜ்",

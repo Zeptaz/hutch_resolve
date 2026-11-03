@@ -7,6 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.resolve.actions import ActionTypeName
+
 from backend.resolve.conversation.dto import InvestigationOutcome
 
 from .auth import ResolveError, authenticated_context, authenticated_context_any_role, authenticated_customer_mutation
@@ -71,7 +73,7 @@ class SourceStatusView(StrictModel):
 
 
 class EligibleActionView(StrictModel):
-    action_type: Literal["DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"]
+    action_type: ActionTypeName
     target_id: UUID
     target_label: str
 
@@ -127,7 +129,7 @@ class ReceiptEvidenceReference(StrictModel):
 
 class ReceiptActionView(StrictModel):
     proposal_id: UUID
-    action_type: Literal["DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"]
+    action_type: ActionTypeName
     requested: bool
     decision: Literal["ACCEPT", "DECLINE"] | None
     operation_id: UUID | None

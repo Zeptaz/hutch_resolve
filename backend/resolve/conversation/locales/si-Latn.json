@@ -82,7 +82,8 @@
       "DEACTIVATE_VAS": "idiri renewals nawaththanna",
       "SEND_SETTINGS_INSTRUCTIONS": "settings instructions yawanna",
       "CREATE_REVIEW_TICKET": "meka apey review team ekata yawanna",
-      "ACTIVATE_PACKAGE": "package eka activate karanna"
+      "ACTIVATE_PACKAGE": "package eka activate karanna",
+      "RESET_RETAILER_PIN": "oyage wallet PIN eka reset karanna"
     },
     "complaint_labels": {
       "BALANCE_RECHARGE": "balance/recharge",

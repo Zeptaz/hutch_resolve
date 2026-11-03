@@ -7,6 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Header, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
+from backend.resolve.actions import ActionTypeName
+
 from .auth import ResolveError, authenticated_context_any_role, authenticated_customer_mutation
 
 
@@ -26,7 +28,7 @@ class PackageTerms(StrictModel):
 class ProposalRequest(StrictModel):
     expected_version: int = Field(ge=1)
     investigation_id: UUID
-    action_type: Literal["DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"]
+    action_type: ActionTypeName
     target_id: UUID
 
 
@@ -34,7 +36,7 @@ class ProposalView(StrictModel):
     id: UUID
     case_id: UUID
     investigation_id: UUID
-    action_type: Literal["DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"]
+    action_type: ActionTypeName
     target_id: UUID
     target_version: int
     target_label: str
@@ -87,7 +89,7 @@ class OperationView(StrictModel):
     id: UUID
     case_id: UUID
     proposal_id: UUID
-    action_type: Literal["DEACTIVATE_VAS", "SEND_SETTINGS_INSTRUCTIONS", "CREATE_REVIEW_TICKET", "ACTIVATE_PACKAGE"]
+    action_type: ActionTypeName
     status: Literal["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "REVIEW_REQUIRED"]
     created_at: datetime
     updated_at: datetime

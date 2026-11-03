@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, Union
 from uuid import UUID
 
+from ..actions import ACTION_TYPES as _ACTION_TYPES
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 CONTRACT_VERSION = "1.2.0"
@@ -53,10 +54,11 @@ class ActionType(StrEnum):
     SEND_SETTINGS_INSTRUCTIONS = "SEND_SETTINGS_INSTRUCTIONS"
     CREATE_REVIEW_TICKET = "CREATE_REVIEW_TICKET"
     ACTIVATE_PACKAGE = "ACTIVATE_PACKAGE"
+    RESET_RETAILER_PIN = "RESET_RETAILER_PIN"
 
 
-CONTRACT_ACTION_TYPES = (ActionType.DEACTIVATE_VAS, ActionType.SEND_SETTINGS_INSTRUCTIONS, ActionType.CREATE_REVIEW_TICKET,
-                         ActionType.ACTIVATE_PACKAGE)
+# Ordered exactly as the action registry; tests assert the enum and registry match.
+CONTRACT_ACTION_TYPES = tuple(ActionType(name) for name in _ACTION_TYPES)
 
 
 class EvidenceState(StrEnum):

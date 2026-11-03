@@ -82,7 +82,8 @@
       "DEACTIVATE_VAS": "ඉදිරි අලුත් කිරීම් නැවැත්වීමට",
       "SEND_SETTINGS_INSTRUCTIONS": "සැකසුම් උපදෙස් යැවීමට",
       "CREATE_REVIEW_TICKET": "මෙය අපගේ සමාලෝචන කණ්ඩායමට යැවීමට",
-      "ACTIVATE_PACKAGE": "පැකේජය සක්‍රිය කිරීම"
+      "ACTIVATE_PACKAGE": "පැකේජය සක්‍රිය කිරීම",
+      "RESET_RETAILER_PIN": "ඔබේ wallet PIN අංකය යළි සැකසීමට"
     },
     "complaint_labels": {
       "BALANCE_RECHARGE": "බැලන්ස් හෝ රීචාජ්",
