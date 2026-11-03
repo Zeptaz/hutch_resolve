@@ -1,5 +1,18 @@
 # HUTCH Resolve: team source of truth
 
+### PILOT-RETAIL: retail hotline pilot (branch `pilot/retail-voice`, both repos) — 2026-11-03
+
+Built for the HUTCH retail hotline pilot (retailer wallet balance, last N transactions, PIN reset; voice-first over SIP; on-prem with only Gemini in the cloud). Prepaid cases A–F are unchanged; retail is behind `RESOLVE_RETAIL_ENABLED`.
+
+- [x] W0 repo hygiene: uncommitted v4 work archived on `rescue/*` branches (pushed, not merged); `choose_call_language` ported; `.gitattributes` LF rules. **Open: rotate the Gemini/HubSpot keys found in local `.env` files (owner action).**
+- [x] W3 action registry `backend/resolve/actions.py` (+ `RESET_RETAILER_PIN`, migration 0013, drift tests).
+- [x] W1 telephony (Voice): AudioSocket bridge, FIR resampler, keypad capture, call registry/worker, jitter buffer, silence gap filling, Asterisk 20.15 PBX config. Contract v1.4.0 (`keypad`, `transfer_to`, telephony session + keypad endpoints).
+- [x] W2 retail domain (Resolve): `RetailPhoneService`, step-up identity (number + ID; + SMS OTP for PIN reset), lockouts, keypad-only confirmation, receipts, sandbox + HTTP provider, multilingual intent rules, migrations 0014–0015.
+- [x] W4 load test: 25 calls/worker at p95 1.97 s; 100 calls on 2 workers 99/100, p95 2.53 s (fake model). ~30 calls per worker core planning figure.
+- [x] W5 cost metering (usage → USD/LKR with price version); W7 metrics + log redaction; W8 provider circuit breaker; W9 agent "Phone calls" view; W6 on-prem compose + install guide.
+- Verification: Resolve 625 passed (incl. PostgreSQL retail scenarios), Voice 112 passed, frontend typecheck/build + 37/37 mock Playwright; Asterisk → worker → Resolve → PostgreSQL call verified locally and in the full on-prem compose stack (fake model).
+- **Not verified:** real Gemini Live on 8 kHz phone audio (Sinhala/Tamil quality), real softphone/SBC call, HUTCH retailer API and SMS gateway (mock/proposed contract only), Gemini Live concurrent-session quota.
+
 ### DOC-VIVA-01: viva study guide — 2026-10-04
 
 - [x] Added `docs/viva-study-guide.md`: concise architecture, reconciliation, AI boundary, action lifecycle, security, Voice, demo, and limitations for oral defence. Based on the current code and shared contract; no runtime behavior changed.
