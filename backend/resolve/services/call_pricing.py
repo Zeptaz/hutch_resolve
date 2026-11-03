@@ -6,8 +6,8 @@ exchange rate. Each priced call stores the version it used, so a later price
 change never rewrites the cost of past calls.
 
 Defaults are Google list prices for the Gemini Live preview model used in the
-pilot (checked 2026-10-05, see HUTCH_Resolve_Voice_API_Cost_Review.pdf): audio in
-$3.00, text in $0.75, audio out $12.00, text out $3.00 per million tokens. They
+pilot (checked 2026-11-03 against third-party listings of Google's table; Google bills audio at 25 tokens/s): audio in
+$3.00, text in $0.75, audio out $12.00, text out $4.50 per million tokens. They
 must be re-checked against the price page before quoting a client.
 """
 
@@ -18,9 +18,9 @@ import os
 from dataclasses import dataclass
 
 DEFAULT_PRICING = {
-    "version": "gemini-live-preview-2026-10-05",
+    "version": "gemini-live-preview-2026-11-03",
     "prompt": {"AUDIO": 3.00, "TEXT": 0.75, "DEFAULT": 0.75},
-    "response": {"AUDIO": 12.00, "TEXT": 3.00, "DEFAULT": 12.00},
+    "response": {"AUDIO": 12.00, "TEXT": 4.50, "DEFAULT": 12.00},
     "cached_discount": 0.25,
 }
 
